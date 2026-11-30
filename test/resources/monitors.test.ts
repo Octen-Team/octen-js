@@ -286,3 +286,21 @@ it('a deeply nested error body still gives an OctenAPIError', async () => {
   expect(err).toBeInstanceOf(OctenAPIError);
   expect((err as OctenAPIError).status).toBe(400);
 });
+
+describe('OctenAPIError body masking edge cases', () => {
+  const init = (body: unknown) => ({ message: 'm', status: 400, code: null, requestId: null, body });
+
+  it('a self-referential body does not loop', () => {
+    const body: Record<string, unknown> = { a: 'octen_whsec_ABC' };
+    body.self = body;
+    const err = new OctenAPIError(init(body));
+    expect((err.body as Record<string, unknown>).a).toBe('octen_whsec_***');
+  });
+
+  it('a literal __proto__ key stays an own property', () => {
+    const body = JSON.parse('{"__proto__":{"x":"octen_whsec_ABC"},"y":1}') as unknown;
+    const err = new OctenAPIError(init(body));
+    expect(Object.prototype.hasOwnProperty.call(err.body, '__proto__')).toBe(true);
+    expect(JSON.stringify(err.body)).toBe('{"__proto__":{"x":"octen_whsec_***"},"y":1}');
+  });
+});

@@ -40,18 +40,27 @@ function leaf(value: unknown): unknown {
   return value;
 }
 
-// Iterative, so a deeply nested error body can't turn into a RangeError that hides the API error.
+// Iterative, so a deeply nested error body can't turn into a RangeError that hides the API error;
+// objects already copied are reused, so a cyclic body built by hand terminates.
 function redactSecrets(value: unknown): unknown {
   const top = leaf(value);
+  const copies = new Map<object, unknown>();
   const stack: Array<[unknown, unknown]> = [[value, top]];
+  if (value !== null && typeof value === 'object') copies.set(value, top);
   while (stack.length > 0) {
     const [src, dst] = stack.pop() as [unknown, unknown];
     if (src === null || typeof src !== 'object') continue;
     for (const [key, item] of Object.entries(src)) {
-      const copy = leaf(item);
+      const isObject = item !== null && typeof item === 'object';
+      const seen = isObject && copies.has(item);
+      const copy = seen ? copies.get(item) : leaf(item);
       if (Array.isArray(dst)) dst.push(copy);
-      else (dst as Record<string, unknown>)[key] = copy;
-      if (item !== null && typeof item === 'object') stack.push([item, copy]);
+      // defineProperty keeps a literal "__proto__" key as an own property.
+      else Object.defineProperty(dst, key, { value: copy, enumerable: true, writable: true, configurable: true });
+      if (isObject && !seen) {
+        copies.set(item, copy);
+        stack.push([item, copy]);
+      }
     }
   }
   return top;
