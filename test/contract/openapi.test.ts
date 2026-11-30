@@ -284,6 +284,41 @@ describe('OpenAPI contract: Monitor API', () => {
     });
   }
 
+  // Each list call with every filter set sends exactly the query parameters the spec declares.
+  test.each([
+    ['/monitors', (core: HttpCore) => new MonitorsResource(core).list({ status: 'active', limit: 1, cursor: 'c', name: 'n' }), ['page_no']],
+    ['/monitors', (core: HttpCore) => new MonitorsResource(core).list({ page_no: 1 }), ['status', 'limit', 'cursor', 'name']],
+    [
+      '/monitors/{id}/runs',
+      (core: HttpCore) =>
+        new MonitorsResource(core).listRuns('mon_1', { status: 'completed', order_by: 'time_asc', only_changes: true, limit: 1, cursor: 'c' }),
+      [],
+    ],
+    [
+      '/monitors/{id}/events',
+      (core: HttpCore) => new MonitorsResource(core).listEvents('mon_1', { run_id: 'r', order_by: 'time_asc', limit: 1, cursor: 'c' }),
+      [],
+    ],
+  ] as const)('GET %s query parameters match the spec', async (path, call, notSent) => {
+    type Param = { in?: string; name?: string; $ref?: string };
+    const params = ((paths[path]?.get as { parameters?: Param[] } | undefined)?.parameters ?? [])
+      .filter((p) => p.in === 'query')
+      .map((p) => p.name as string)
+      .filter((n) => !(notSent as readonly string[]).includes(n))
+      .sort();
+    const { core, requests } = makeFetch({ code: 0, request_id: 'r' });
+    await call(core);
+    const sent = [...new URL(requests[0]!.url).searchParams.keys()].sort();
+    expect(sent).toEqual(params);
+  });
+
+  test('the webhook operation carries MonitorWebhookPayload', () => {
+    const hooks = (spec as { webhooks?: Record<string, { post?: Op }> }).webhooks;
+    expect(hooks?.['monitor.run.completed']?.post?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(
+      ref('MonitorWebhookPayload'),
+    );
+  });
+
   test('MonitorWebhookPayload matches the public spec', () => {
     expect(
       compareResponse(MonitorWebhookPayloadDesc, flattenSchema(spec, ref('MonitorWebhookPayload'), 'response'), knownDiffs, 'MonitorWebhookPayload'),

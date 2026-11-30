@@ -29,6 +29,19 @@ export type APIErrorInit = {
   body: unknown;
 };
 
+// A Monitor create or update body carries a new webhook signing secret; an error built from it
+// must not keep the secret, since errors end up in logs.
+const WEBHOOK_SECRET = /octen_whsec_[0-9A-Za-z]+/g;
+
+function redactSecrets(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(WEBHOOK_SECRET, 'octen_whsec_***');
+  if (Array.isArray(value)) return value.map(redactSecrets);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactSecrets(v)]));
+  }
+  return value;
+}
+
 export class OctenAPIError extends OctenError {
   static {
     setName(this, 'OctenAPIError');
@@ -37,14 +50,15 @@ export class OctenAPIError extends OctenError {
   readonly status: number;
   readonly code: number | null;
   readonly requestId: string | null;
+  /** The response body (parsed JSON, else the raw text), with any webhook signing secret masked. */
   readonly body: unknown;
 
   constructor(init: APIErrorInit) {
-    super(init.message);
+    super(redactSecrets(init.message) as string);
     this.status = init.status;
     this.code = init.code;
     this.requestId = init.requestId;
-    this.body = init.body;
+    this.body = redactSecrets(init.body);
   }
 }
 

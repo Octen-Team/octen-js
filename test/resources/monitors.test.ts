@@ -134,6 +134,9 @@ describe('V: local validation', () => {
     ['V6-scheme', { type: 'page', page: { urls: ['ftp://a.com'] } }, 'page.urls[0]'],
     ['V6-bytes', { type: 'page', page: { urls: [`https://a.com/${'é'.repeat(1100)}`] } }, 'page.urls[0]'],
     ['V6-host', { type: 'page', page: { urls: ['https://'] } }, 'page.urls[0]'],
+    // new URL() repairs an empty authority to example.com, but the raw string is what is sent.
+    ['V6-empty-authority', { type: 'page', page: { urls: ['https:///example.com/x'] } }, 'page.urls[0]'],
+    ['V12-empty-authority', { type: 'topic', topic, webhook: { url: 'https:///a.com/h' } }, 'webhook.url'],
     ['V6-port', { type: 'page', page: { urls: ['https://example.com:bad/x'] } }, 'page.urls[0]'],
     ['V6-control', { type: 'page', page: { urls: ['https://exa\tmple.com/x'] } }, 'page.urls[0]'],
     ['V7-items', { type: 'topic', topic: { query: 'q', output_schema: Array(21).fill({ field_name: 'f', field_type: 'string' }) } }, 'topic.output_schema'],
@@ -249,3 +252,26 @@ export function typeLevelChecks(m: MonitorsResource) {
   void m.create({ type: 'topic', topic: { query: 'q' }, schedule: { interval: '1d' } });
   void m.create({ type: 'page', page: { urls: ['https://example.com/'] } });
 }
+
+// A create or update response that is not a usable success still holds the new signing secret;
+// the error must not carry it into logs.
+describe('secrets in API errors', () => {
+  const secret = (sample('update_add_webhook') as { data: { webhook: { secret: string } } }).data.webhook.secret;
+  const tail = secret.slice('octen_whsec_'.length, 'octen_whsec_'.length + 16);
+
+  it.each([
+    ['non-zero code', 200, JSON.stringify({ code: 5001, msg: `failed for ${secret}`, data: { webhook: { secret } } })],
+    ['truncated JSON', 200, `{"code":0,"data":{"webhook":{"secret":"${secret}"`],
+    ['5xx text', 502, `upstream said ${secret}`],
+  ])('%s', async (_id, status, text) => {
+    const fetchImpl = (async () => new Response(text, { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const core = new HttpCore({ apiKey: 'k', baseURL: BASE, timeoutMs: 1000, maxRetries: 0, defaultHeaders: {}, fetch: fetchImpl });
+    const err = await new MonitorsResource(core).update('mon_1', { status: 'paused' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OctenAPIError);
+    const { inspect } = await import('node:util');
+    for (const printed of [String(err), inspect(err, { depth: 10 }), JSON.stringify((err as OctenAPIError).body), (err as Error).message]) {
+      expect(printed).not.toContain(tail);
+    }
+    expect(JSON.stringify((err as OctenAPIError).body) + (err as Error).message).toContain('octen_whsec_');
+  });
+});

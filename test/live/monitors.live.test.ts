@@ -84,14 +84,37 @@ describe.skipIf(!enabled)('live: Monitor API', () => {
       expect(removed.data?.webhook ?? null).toBeNull();
       expect(removed.data?.condition ?? null).toBeNull();
 
+      let manualRun: string | undefined;
       try {
         const trig = await client.monitors.trigger(id);
-        expect(trig.data?.run_id).toBeTruthy();
-        log.push(['trigger', trig.data?.run_id, trig.request_id]);
+        manualRun = trig.data?.run_id;
+        expect(manualRun).toBeTruthy();
+        log.push(['trigger', manualRun, trig.request_id]);
       } catch (e) {
         expect(e instanceof OctenAPIError && e.code === 409101, String(e)).toBe(true);
         log.push(['trigger', 409101]);
       }
+
+      // A second trigger within 3 seconds is refused with 429101; a client without retries sees it.
+      const noRetry = new Octen({ apiKey, maxRetries: 0 });
+      if (manualRun) {
+        const again = await noRetry.monitors.trigger(id).catch((e: unknown) => e);
+        expect(again instanceof OctenAPIError && again.status === 429 && again.code === 429101, String(again)).toBe(true);
+        log.push(['trigger again', 429101]);
+        const until = Date.now() + 120_000;
+        while (Date.now() < until) {
+          const st = (await client.monitors.getRun(id, manualRun)).data?.status ?? '';
+          if (['completed', 'skipped', 'failed'].includes(st)) break;
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      } else {
+        log.push(['trigger again', 'skipped: the first trigger found a run in progress']);
+      }
+      // A paused monitor can't be triggered: 409103.
+      expect((await client.monitors.update(id, { status: 'paused' })).data?.status).toBe('paused');
+      const paused = await noRetry.monitors.trigger(id).catch((e: unknown) => e);
+      expect(paused instanceof OctenAPIError && paused.status === 409 && paused.code === 409103, String(paused)).toBe(true);
+      log.push(['trigger paused', 409103]);
 
       const page = await client.monitors.create({
         type: 'page',

@@ -210,10 +210,37 @@ function flattenAll(spec: OpenAPI): Map<string, FlatSchema> {
     if (hasRequest) flat.set(`${label} request`, flattenSchema(spec, schemaRef(spec, path, 'request', method), 'request'));
     flat.set(`${label} response`, flattenSchema(spec, schemaRef(spec, path, 'response', method), 'response'));
   }
-  {
-    flat.set('MonitorWebhookPayload', flattenSchema(spec, '#/components/schemas/MonitorWebhookPayload', 'response'));
-  }
+  flat.set('webhook payload', flattenSchema(spec, webhookPayloadRef(spec), 'response'));
   return flat;
+}
+
+// The payload schema as the webhook operation names it, so a repointed or removed webhook body is drift.
+function webhookPayloadRef(spec: OpenAPI): string {
+  const hooks = spec.webhooks as Record<string, { post?: { requestBody?: { content?: Record<string, { schema?: { $ref?: unknown } }> } } }> | undefined;
+  const r = hooks?.['monitor.run.completed']?.post?.requestBody?.content?.['application/json']?.schema?.$ref;
+  if (typeof r !== 'string') throw new Error('webhooks.monitor.run.completed has no JSON request body $ref');
+  return r;
+}
+
+// The query parameters of each Monitor GET operation as JSON: names, types, enums, bounds and requiredness.
+function monitorQueryAll(spec: OpenAPI): Map<string, string> {
+  type Param = { $ref?: string; name?: string; in?: string; required?: boolean; schema?: Record<string, unknown> };
+  const paths = spec.paths as Record<string, Record<string, { parameters?: Param[] }>>;
+  const shared = (spec.components as { parameters?: Record<string, Param> } | undefined)?.parameters ?? {};
+  const out = new Map<string, string>();
+  for (const [method, path] of MONITOR_OPS) {
+    if (method !== 'get') continue;
+    const params = (paths[path]?.[method]?.parameters ?? [])
+      .map((p) => (p.$ref ? shared[p.$ref.replace('#/components/parameters/', '')] ?? p : p))
+      .filter((p) => p.in === 'query')
+      .map((p) => {
+        const { type, enum: values, minimum, maximum } = p.schema ?? {};
+        return { name: p.name, required: p.required === true, type, enum: values, minimum, maximum };
+      })
+      .sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    out.set(`GET ${path} query`, JSON.stringify(params));
+  }
+  return out;
 }
 
 async function downloadLive(): Promise<OpenAPI> {
@@ -245,7 +272,7 @@ async function main(): Promise<number> {
     snapshot = flattenAll(spec);
     snapshotBounds = cardinalityAll(spec);
     snapshotLimits = limitTextAll(spec);
-    snapshotValues = valueBoundsAll(spec);
+    snapshotValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
   } catch (err) {
     console.error(`cannot read the snapshot (${SNAPSHOT_PATH}): ${String(err)}`);
     return 2;
@@ -255,7 +282,7 @@ async function main(): Promise<number> {
     live = flattenAll(spec);
     liveBounds = cardinalityAll(spec);
     liveLimits = limitTextAll(spec);
-    liveValues = valueBoundsAll(spec);
+    liveValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
   } catch (err) {
     // A structure flattenSchema does not recognize in the live spec also needs a human look
     console.error(`cannot read the live spec (${LIVE_URL}): ${String(err)}`);

@@ -11,6 +11,8 @@
 - New: `verifyWebhook({ body, headers, secret })` verifies Monitor webhook signatures (HMAC-SHA256, 300-second timestamp tolerance) with Web Crypto, and throws the new `OctenWebhookVerificationError`. `MonitorWebhookPayload` types the payload.
 - Monitor writes (`create`, `update`, `delete`, `trigger`) are retried only on HTTP 429 or a network error before sending, because the API has no idempotency key. The other endpoints keep their retry policy.
 - GET and DELETE requests, and a POST without a body, are sent without a body or `content-type`.
+- `OctenAPIError` masks webhook signing secrets (`octen_whsec_…`) in its `message` and `body`, so an error built from a create or update response that could not be used does not carry the secret into logs.
+- A URL with an empty host part, such as `https:///example.com`, is rejected locally: `new URL()` would repair it, but the string sent is the one given.
 - `spec-drift` now also covers the Monitor operations and the webhook payload (38 schemas).
 
 ## 0.4.0
