@@ -297,6 +297,11 @@ describe('OctenAPIError body masking edge cases', () => {
     expect((err.body as Record<string, unknown>).a).toBe('octen_whsec_***');
   });
 
+  it('a secret used as a key is masked too', () => {
+    const err = new OctenAPIError(init({ data: { octen_whsec_ABC: 1 } }));
+    expect(JSON.stringify(err.body)).toBe('{"data":{"octen_whsec_***":1}}');
+  });
+
   it('a literal __proto__ key stays an own property', () => {
     const body = JSON.parse('{"__proto__":{"x":"octen_whsec_ABC"},"y":1}') as unknown;
     const err = new OctenAPIError(init(body));

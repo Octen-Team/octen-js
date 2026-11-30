@@ -56,7 +56,7 @@ function redactSecrets(value: unknown): unknown {
       const copy = seen ? copies.get(item) : leaf(item);
       if (Array.isArray(dst)) dst.push(copy);
       // defineProperty keeps a literal "__proto__" key as an own property.
-      else Object.defineProperty(dst, key, { value: copy, enumerable: true, writable: true, configurable: true });
+      else Object.defineProperty(dst, leaf(key) as string, { value: copy, enumerable: true, writable: true, configurable: true });
       if (isObject && !seen) {
         copies.set(item, copy);
         stack.push([item, copy]);
