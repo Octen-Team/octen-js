@@ -207,7 +207,11 @@ function flattenAll(spec: OpenAPI): Map<string, FlatSchema> {
   }
   for (const [method, path, hasRequest] of MONITOR_OPS) {
     const label = `${method.toUpperCase()} ${path}`;
-    if (hasRequest) flat.set(`${label} request`, flattenSchema(spec, schemaRef(spec, path, 'request', method), 'request'));
+    // A body added to an operation the SDK calls without one is drift too.
+    const paths = spec.paths as Record<string, Record<string, { requestBody?: unknown }>> | undefined;
+    if (hasRequest || paths?.[path]?.[method]?.requestBody !== undefined) {
+      flat.set(`${label} request`, flattenSchema(spec, schemaRef(spec, path, 'request', method), 'request'));
+    }
     flat.set(`${label} response`, flattenSchema(spec, schemaRef(spec, path, 'response', method), 'response'));
   }
   flat.set('webhook payload', flattenSchema(spec, webhookPayloadRef(spec), 'response'));
@@ -292,6 +296,9 @@ async function main(): Promise<number> {
   const differences: string[] = [];
   for (const [name, snap] of snapshot) {
     diffFlat(snap, live.get(name), name, differences);
+  }
+  for (const [name, added] of live) {
+    if (!snapshot.has(name)) diffFlat(undefined, added, name, differences);
   }
   for (const [name, bounds] of snapshotBounds) {
     diffCardinality(bounds, liveBounds.get(name) as Bounds, name, differences);

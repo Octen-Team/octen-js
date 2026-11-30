@@ -33,13 +33,28 @@ export type APIErrorInit = {
 // must not keep the secret, since errors end up in logs.
 const WEBHOOK_SECRET = /octen_whsec_[0-9A-Za-z]+/g;
 
-function redactSecrets(value: unknown): unknown {
+function leaf(value: unknown): unknown {
   if (typeof value === 'string') return value.replace(WEBHOOK_SECRET, 'octen_whsec_***');
-  if (Array.isArray(value)) return value.map(redactSecrets);
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactSecrets(v)]));
-  }
+  if (Array.isArray(value)) return [];
+  if (value !== null && typeof value === 'object') return {};
   return value;
+}
+
+// Iterative, so a deeply nested error body can't turn into a RangeError that hides the API error.
+function redactSecrets(value: unknown): unknown {
+  const top = leaf(value);
+  const stack: Array<[unknown, unknown]> = [[value, top]];
+  while (stack.length > 0) {
+    const [src, dst] = stack.pop() as [unknown, unknown];
+    if (src === null || typeof src !== 'object') continue;
+    for (const [key, item] of Object.entries(src)) {
+      const copy = leaf(item);
+      if (Array.isArray(dst)) dst.push(copy);
+      else (dst as Record<string, unknown>)[key] = copy;
+      if (item !== null && typeof item === 'object') stack.push([item, copy]);
+    }
+  }
+  return top;
 }
 
 export class OctenAPIError extends OctenError {

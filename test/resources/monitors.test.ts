@@ -137,6 +137,7 @@ describe('V: local validation', () => {
     // new URL() repairs an empty authority to example.com, but the raw string is what is sent.
     ['V6-empty-authority', { type: 'page', page: { urls: ['https:///example.com/x'] } }, 'page.urls[0]'],
     ['V12-empty-authority', { type: 'topic', topic, webhook: { url: 'https:///a.com/h' } }, 'webhook.url'],
+    ['V6-backslash-authority', { type: 'page', page: { urls: ['https://\\example.com/x'] } }, 'page.urls[0]'],
     ['V6-port', { type: 'page', page: { urls: ['https://example.com:bad/x'] } }, 'page.urls[0]'],
     ['V6-control', { type: 'page', page: { urls: ['https://exa\tmple.com/x'] } }, 'page.urls[0]'],
     ['V7-items', { type: 'topic', topic: { query: 'q', output_schema: Array(21).fill({ field_name: 'f', field_type: 'string' }) } }, 'topic.output_schema'],
@@ -274,4 +275,14 @@ describe('secrets in API errors', () => {
     }
     expect(JSON.stringify((err as OctenAPIError).body) + (err as Error).message).toContain('octen_whsec_');
   });
+});
+
+// Masking must not turn a deeply nested error body into a RangeError that hides the API error.
+it('a deeply nested error body still gives an OctenAPIError', async () => {
+  const text = '['.repeat(20000) + ']'.repeat(20000);
+  const fetchImpl = (async () => new Response(text, { status: 400, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+  const core = new HttpCore({ apiKey: 'k', baseURL: BASE, timeoutMs: 1000, maxRetries: 0, defaultHeaders: {}, fetch: fetchImpl });
+  const err = await new MonitorsResource(core).get('mon_1').catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(OctenAPIError);
+  expect((err as OctenAPIError).status).toBe(400);
 });

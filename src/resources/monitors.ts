@@ -52,7 +52,7 @@ function checkUrl(field: string, value: unknown, httpsOnly: boolean): void {
   }
   if (utf8.encode(value).length > MAX_URL_BYTES) fail(field, `${field} must be at most ${MAX_URL_BYTES} bytes.`);
   // new URL() turns "https:///host" into "https://host"; the string sent must itself have a host.
-  if (/^[/?#]/.test(value.slice(lower.indexOf('://') + 3))) fail(field, `${field} must include a host.`);
+  if (/^[/\\?#]/.test(value.slice(lower.indexOf('://') + 3))) fail(field, `${field} must include a host.`);
   let host = '';
   try {
     host = new URL(value).hostname;

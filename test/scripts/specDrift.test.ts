@@ -86,6 +86,16 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
   });
 
+  test('a request body added to trigger exits 1', () => {
+    const live = writeSpec('trigger-body.json', (s) => {
+      const op = (s as unknown as { paths: Record<string, Record<string, Record<string, unknown>>> }).paths['/monitors/{id}/trigger']!.post!;
+      op.requestBody = { content: { 'application/json': { schema: { $ref: '#/components/schemas/MonitorSchedule' } } } };
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/POST \/monitors\/\{id\}\/trigger request/);
+    expect(r.status).toBe(1);
+  });
+
   test('the webhook payload is followed from the webhook operation', () => {
     const live = writeSpec('webhook-ref.json', (s) => {
       const hooks = (s as unknown as { webhooks: Record<string, { post: { requestBody: { content: Record<string, { schema: { $ref: string } }> } } }> }).webhooks;
