@@ -113,6 +113,17 @@ export class OctenAbortError extends OctenError {
   }
 }
 
+/** A Monitor webhook request failed signature or timestamp verification; reject it. */
+export class OctenWebhookVerificationError extends OctenError {
+  static {
+    setName(this, 'OctenWebhookVerificationError');
+  }
+
+  constructor(message = 'Webhook verification failed.', options?: { cause?: unknown }) {
+    super(message, options);
+  }
+}
+
 export class OctenValidationError extends OctenError {
   static {
     setName(this, 'OctenValidationError');

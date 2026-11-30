@@ -15,8 +15,11 @@ export {
   OctenServerError,
   OctenTimeoutError,
   OctenValidationError,
+  OctenWebhookVerificationError,
   isOctenError,
 } from './core/errors';
+export { verifyWebhook } from './webhook';
+export type { VerifyWebhookInput, WebhookHeaders } from './webhook';
 export type { RequestOptions } from './core/http';
 export type { BroadSearchParams, BroadSearchResponse } from './schema/broadSearch';
 export type { BusinessSearchParams, BusinessSearchResponse } from './schema/businessSearch';
