@@ -240,3 +240,31 @@ describe('known_diffs.json', () => {
     expect(() => parseKnownDiffs({})).toThrow(/array/);
   });
 });
+
+describe('maps', () => {
+  const specMap = (values: unknown): OpenAPI => ({
+    components: { schemas: { R: { type: 'object', properties: { m: { type: 'object', additionalProperties: values } } } } },
+  });
+
+  test('a map descriptor matches a spec map with the same value type', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'string' } } } } as const satisfies ObjectDesc;
+    expect(compareRequest(desc, flattenSchema(specMap({ type: 'string' }), '#/components/schemas/R'), [], 'R')).toEqual([]);
+  });
+
+  test('a value type mismatch is reported', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'integer' } } } } as const satisfies ObjectDesc;
+    expect(compareRequest(desc, flattenSchema(specMap({ type: 'string' }), '#/components/schemas/R'), [], 'R')).toEqual([
+      'R.m{*}: type mismatch (sdk integer, spec string)',
+    ]);
+  });
+
+  test('a map against a plain object is a type mismatch', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'string' } } } } as const satisfies ObjectDesc;
+    const spec: OpenAPI = {
+      components: { schemas: { R: { type: 'object', properties: { m: { type: 'object', properties: { a: { type: 'string' } } } } } } },
+    };
+    expect(compareRequest(desc, flattenSchema(spec, '#/components/schemas/R'), [], 'R')).toEqual([
+      'R.m: type mismatch (sdk map, spec object)',
+    ]);
+  });
+});

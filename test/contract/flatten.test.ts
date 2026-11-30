@@ -70,9 +70,9 @@ describe('flattenSchema', () => {
     });
     const withProps = specWith({ type: 'object', properties: { a: { type: 'string' } }, additionalProperties: true });
     expect(() => flattenSchema(withProps, '#/components/schemas/X', 'response')).toThrow(/additionalProperties/);
-    for (const value of [false, {}, { type: 'string' }]) {
+    for (const value of [false, {}]) {
       const s = specWith({ type: 'object', additionalProperties: value });
-      expect(() => flattenSchema(s, '#/components/schemas/X', 'response')).toThrow(/additionalProperties/);
+      expect(() => flattenSchema(s, '#/components/schemas/X', 'response')).toThrow(/additionalProperties|type/);
     }
     expect(() => flattenSchema(free, '#/components/schemas/X')).toThrow(/additionalProperties/);
   });
@@ -201,3 +201,26 @@ describe('flattenSchema', () => {
     }
   });
 });
+
+describe('typed maps (additionalProperties: <schema>)', () => {
+  // Monitor metadata and output_schema change records are maps with typed values (public spec, 2026-11-30).
+  test('an object with only additionalProperties flattens to a map, in requests and responses', () => {
+    for (const ctx of ['request', 'response'] as const) {
+      const s = specWith({
+        type: 'object',
+        properties: { m: { type: 'object', additionalProperties: { type: 'string' }, maxProperties: 8 } },
+      });
+      expect(flattenSchema(s, '#/components/schemas/X', ctx).properties.m).toEqual({
+        type: 'map',
+        nullable: false,
+        values: { type: 'string', nullable: false },
+      });
+    }
+  });
+
+  test('a map cannot also have properties', () => {
+    const s = specWith({ type: 'object', properties: { a: { type: 'string' } }, additionalProperties: { type: 'string' } });
+    expect(() => flattenSchema(s, '#/components/schemas/X', 'response')).toThrow(/additionalProperties/);
+  });
+});
+

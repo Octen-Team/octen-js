@@ -31,7 +31,15 @@ export type UnionDesc = {
   readonly nullable?: true;
 };
 
-export type Desc = ScalarDesc | ObjectDesc | ArrayDesc | UnionDesc;
+// Any key, values of one descriptor (OpenAPI typed additionalProperties, such as Monitor metadata).
+export type MapDesc = {
+  readonly t: 'map';
+  readonly values: Desc;
+  readonly required?: true;
+  readonly nullable?: true;
+};
+
+export type Desc = ScalarDesc | ObjectDesc | ArrayDesc | UnionDesc | MapDesc;
 
 export type InferMode = 'request' | 'response';
 
@@ -53,6 +61,14 @@ type InferUnion<D extends UnionDesc, M extends InferMode> = {
   [V in keyof D['variants']]: InferObject<D['variants'][V], M>;
 }[keyof D['variants']];
 
+// Not recursive: a map of string values infers as such, any other map as unknown values. Recursing here
+// pushes deep response types (BusinessSearch) past TypeScript's instantiation limit.
+type InferMap<D extends MapDesc, M extends InferMode> = D['values'] extends { readonly t: 'string' }
+  ? M extends 'request'
+    ? Readonly<Record<string, string>>
+    : Record<string, string>
+  : Record<string, unknown>;
+
 type InferBase<D extends Desc, M extends InferMode> = D extends ScalarDesc
   ? D['t'] extends 'string'
     ? D extends { readonly enum: readonly (infer E)[] }
@@ -67,9 +83,11 @@ type InferBase<D extends Desc, M extends InferMode> = D extends ScalarDesc
       ? M extends 'request'
         ? readonly Infer<D['items'], M>[]
         : Infer<D['items'], M>[]
-      : D extends UnionDesc
-        ? InferUnion<D, M>
-        : never;
+      : D extends MapDesc
+        ? InferMap<D, M>
+        : D extends UnionDesc
+          ? InferUnion<D, M>
+          : never;
 
 /** TS type inferred from a descriptor; M defaults to 'request', use `InferResponse` for responses. */
 export type Infer<D extends Desc, M extends InferMode = 'request'> = D extends { readonly nullable: true }
@@ -93,6 +111,11 @@ function checkValue(desc: Desc, value: unknown, path: string): void {
     checkUnknownFields(desc, value, path);
   } else if (desc.t === 'array') {
     if (Array.isArray(value)) value.forEach((item, i) => checkValue(desc.items, item, `${path}[${i}]`));
+  } else if (desc.t === 'map') {
+    if (!isPlainObject(value)) return;
+    for (const [key, child] of Object.entries(value)) {
+      if (child !== undefined) checkValue(desc.values, child, join(path, key));
+    }
   } else if (desc.t === 'union') {
     if (!isPlainObject(value)) return;
     const tagValue = value[desc.tag];

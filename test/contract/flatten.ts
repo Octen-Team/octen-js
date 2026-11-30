@@ -14,7 +14,9 @@ export type FlatScalar = {
 export type FlatObject = { type: 'object'; nullable: boolean; properties: Record<string, FlatSchema>; required: string[] };
 export type FlatArray = { type: 'array'; nullable: boolean; items: FlatSchema };
 export type FlatUnion = { type: 'union'; nullable: boolean; tag: string; variants: Record<string, FlatObject> };
-export type FlatSchema = FlatScalar | FlatObject | FlatArray | FlatUnion;
+/** An object with typed `additionalProperties` and no `properties`: any key, values of one schema. */
+export type FlatMap = { type: 'map'; nullable: boolean; values: FlatSchema };
+export type FlatSchema = FlatScalar | FlatObject | FlatArray | FlatUnion | FlatMap;
 
 // New union structures must be registered explicitly so the comparison test cannot silently accept a new oneOf in the spec
 const RESPONSE_UNIONS = new Set(['BusinessEntity']);
@@ -26,6 +28,7 @@ const IGNORED = new Set([
   'description', 'example', 'examples', 'default', 'format', 'title', 'deprecated', 'externalDocs',
   'maxLength', 'minLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
   'maxItems', 'minItems', 'uniqueItems', 'pattern', 'multipleOf', 'readOnly', 'writeOnly',
+  'maxProperties', 'minProperties',
 ]);
 const SCALAR_TYPES = new Set(['string', 'integer', 'number', 'boolean']);
 const REF_PREFIX = '#/components/schemas/';
@@ -42,6 +45,7 @@ type Merged = {
   properties?: Map<string, Def[]>;
   required: Set<string>;
   items?: Def[];
+  values?: Def[];
   union?: { name: string; node: Raw; stack: readonly string[] };
 };
 
@@ -77,6 +81,9 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     // A free-form response map (no properties) equals a bare `type: object`; responses keep extra keys anyway
     const freeFormMap = node[key] === true && node.properties === undefined;
     if (key === 'additionalProperties' && ctx.context === 'response' && freeFormMap) continue;
+    // A typed map: additionalProperties is a schema with a type, and there are no properties
+    const typedMap = isRaw(node[key]) && (node[key] as Raw).type !== undefined && node.properties === undefined;
+    if (key === 'additionalProperties' && typedMap) continue;
     if (UNION_KEYWORDS.has(key) && ctx.context === 'response' && viaRef !== undefined && RESPONSE_UNIONS.has(viaRef)) continue;
     fail(where, `unsupported keyword "${key}" in ${ctx.context} schema`);
   }
@@ -121,6 +128,7 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     own.required = new Set(node.required as string[]);
   }
   if (node.items !== undefined) own.items = [{ node: node.items, stack }];
+  if (isRaw(node.additionalProperties)) own.values = [{ node: node.additionalProperties, stack }];
   if (node.oneOf !== undefined) own.union = { name: viaRef as string, node, stack };
   parts.push(own);
 
@@ -147,6 +155,7 @@ function combine(a: Merged, b: Merged, where: string): Merged {
   const en = a.enum ?? b.enum;
   if (en !== undefined) out.enum = en;
   if (a.items || b.items) out.items = [...(a.items ?? []), ...(b.items ?? [])];
+  if (a.values || b.values) out.values = [...(a.values ?? []), ...(b.values ?? [])];
   if (a.properties || b.properties) {
     const props = new Map<string, Def[]>();
     for (const src of [a.properties, b.properties]) {
@@ -170,6 +179,10 @@ function build(ctx: Ctx, m: Merged, where: string): FlatSchema {
   const type = m.type ?? (m.properties ? 'object' : undefined);
   if (type === undefined) fail(where, 'missing "type"');
 
+  if (type === 'object' && m.values) {
+    if (m.properties || m.items || m.enum) fail(where, 'map with "properties", "items" or "enum"');
+    return { type: 'map', nullable: m.nullable, values: buildOne(ctx, m.values, `${where}{*}`) };
+  }
   if (type === 'object') {
     if (m.items || m.enum) fail(where, 'object with "items" or "enum"');
     if (!m.properties && ctx.context === 'request') fail(where, 'request object without "properties" (free-form)');

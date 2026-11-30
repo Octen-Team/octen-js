@@ -40,6 +40,11 @@ function walk(mode: Mode, desc: Desc, flat: FlatSchema, path: string, known: Set
     return;
   }
 
+  if (desc.t === 'map' && flat.type === 'map') {
+    walk(mode, desc.values, flat.values, `${path}{*}`, known, used, out);
+    return;
+  }
+
   if (desc.t === 'array' && flat.type === 'array') {
     walk(mode, desc.items, flat.items, `${path}[]`, known, used, out);
     return;
