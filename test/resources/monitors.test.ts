@@ -193,6 +193,9 @@ describe('P: path parameters', () => {
     ['P1-run', (m: MonitorsResource) => m.getRun('mon_1', ''), 'runId'],
     ['dot', (m: MonitorsResource) => m.get('.'), 'monitorId'],
     ['dotdot', (m: MonitorsResource) => m.getRun('mon_1', '..'), 'runId'],
+    // A lone surrogate (e.g. an emoji cut in half) makes encodeURIComponent throw URIError.
+    ['lone surrogate', (m: MonitorsResource) => m.get('mon_\uD83D'), 'monitorId'],
+    ['lone surrogate run', (m: MonitorsResource) => m.getRun('mon_1', '\uDE00run'), 'runId'],
   ] as const)('%s', async (_id, call, field) => {
     const { monitors, fetchImpl } = setup();
     const err = await call(monitors).catch((e: unknown) => e);
@@ -236,3 +239,13 @@ describe('E and writes', () => {
     expect(n).toBe(1);
   });
 });
+
+// Type level only; never executed. If an @ts-expect-error stops erroring, typecheck fails.
+export function typeLevelChecks(m: MonitorsResource) {
+  // @ts-expect-error a topic monitor needs topic
+  void m.create({ type: 'topic' });
+  // @ts-expect-error a page monitor needs page
+  void m.create({ type: 'page', topic: { query: 'q' } });
+  void m.create({ type: 'topic', topic: { query: 'q' }, schedule: { interval: '1d' } });
+  void m.create({ type: 'page', page: { urls: ['https://example.com/'] } });
+}

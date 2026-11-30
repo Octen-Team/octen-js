@@ -90,6 +90,12 @@ function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: s
   if (b === undefined) return void out.push(`${where}: removed from live spec (was ${a.type})`);
   if (a.type !== b.type) return void out.push(`${where}: type ${a.type} -> ${b.type}`);
   if (a.nullable !== b.nullable) out.push(`${where}: nullable ${a.nullable} -> ${b.nullable}`);
+  const scalarsA = 'scalars' in a ? a.scalars : undefined;
+  const scalarsB = 'scalars' in b ? b.scalars : undefined;
+  if (JSON.stringify(scalarsA) !== JSON.stringify(scalarsB)) {
+    const show = (x: string[] | undefined) => (x ? JSON.stringify(x) : 'none');
+    out.push(`${where}: scalar types ${show(scalarsA)} -> ${show(scalarsB)}`);
+  }
 
   if (a.type === 'object' && b.type === 'object') {
     const keys = [...new Set([...Object.keys(a.properties), ...Object.keys(b.properties)])].sort();

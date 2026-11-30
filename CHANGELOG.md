@@ -5,8 +5,9 @@
 ## 0.5.0
 
 - New: `monitors`, the Monitor API, with all nine endpoints: `create` (`POST /monitors`), `list` (`GET /monitors`), `get`, `update` (`PATCH`), `delete`, `trigger` (`POST /monitors/{id}/trigger`), `listRuns`, `getRun` and `listEvents`. Request and response types are checked against the public OpenAPI spec; seven differences where the server accepts more than the schema says are recorded in `testdata/known_diffs.json`.
+- `MonitorCreateParams` requires `topic` when `type` is `'topic'` and `page` when it is `'page'`.
 - `update` sends only the keys you pass: `undefined` leaves a field unchanged, `null` clears the fields the API lets you clear, and `null` for `status`, `name`, `topic`, `page` or `schedule` is rejected locally.
-- Local checks for Monitor requests (topic and page settings, URL format and length, counts and lengths from the spec, integer `limit` and `page_no`, ids that are not blank, `.` or `..`) raise `OctenValidationError` before sending. Ids are URL-encoded in the path.
+- Local checks for Monitor requests (topic and page settings, URL format and length, counts and lengths from the spec, integer `limit` and `page_no`, ids that are not blank, `.` or `..`) raise `OctenValidationError` before sending. Ids are URL-encoded in the path; an id that is not valid Unicode text (a lone surrogate) raises `OctenValidationError`.
 - New: `verifyWebhook({ body, headers, secret })` verifies Monitor webhook signatures (HMAC-SHA256, 300-second timestamp tolerance) with Web Crypto, and throws the new `OctenWebhookVerificationError`. `MonitorWebhookPayload` types the payload.
 - Monitor writes (`create`, `update`, `delete`, `trigger`) are retried only on HTTP 429 or a network error before sending, because the API has no idempotency key. The other endpoints keep their retry policy.
 - GET and DELETE requests, and a POST without a body, are sent without a body or `content-type`.

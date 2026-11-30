@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import Octen, { OctenAPIError } from '../../src/index';
 
 // Creates billed, persistent monitors on production: runs only with OCTEN_LIVE=1, OCTEN_LIVE_MONITOR=1 and
@@ -11,7 +11,11 @@ const STAMP = `${new Date().toISOString().replace(/\D/g, '').slice(0, 14)}-${ran
 const WEBHOOK = 'https://example.com/octen-sdk-live';
 
 describe.skipIf(!enabled)('live: Monitor API', () => {
-  const client = new Octen({ apiKey });
+  // Built in beforeAll: the suite body still runs at collection time when skipped, and an empty key throws.
+  let client: Octen;
+  beforeAll(() => {
+    client = new Octen({ apiKey });
+  });
 
   async function total(): Promise<number> {
     let n = 0;

@@ -56,6 +56,15 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
   });
 
+  test('a Monitor field change value narrowed to string exits 1', () => {
+    const live = writeSpec('field-change.json', (s) => {
+      (s.components.schemas.MonitorFieldChange!.properties.current as Record<string, unknown>).type = 'string';
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/changed\{\*\}\.current: scalar types \["boolean","number","string"\] -> none/);
+    expect(r.status).toBe(1);
+  });
+
   test('a removed property exits 1 and names the place', () => {
     const live = writeSpec('removed.json', (s) => {
       delete s.components.schemas.PlaceUserLocation!.properties.city;

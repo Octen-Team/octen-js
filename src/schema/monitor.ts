@@ -784,7 +784,11 @@ export const MonitorWebhookPayloadDesc = {
   },
 } as const satisfies ObjectDesc;
 
-export type MonitorCreateParams = Infer<typeof MonitorCreateRequestDesc>;
+type MonitorCreateFields = Infer<typeof MonitorCreateRequestDesc>;
+/** Create parameters; `type` decides whether `topic` or `page` is required. */
+export type MonitorCreateParams =
+  | (MonitorCreateFields & { type: 'topic'; topic: NonNullable<MonitorCreateFields['topic']> })
+  | (MonitorCreateFields & { type: 'page'; page: NonNullable<MonitorCreateFields['page']> });
 export type MonitorUpdateParams = Infer<typeof MonitorUpdateRequestDesc>;
 export type MonitorCreateResponse = InferResponse<typeof MonitorCreateResponseDesc>;
 export type MonitorListResponse = InferResponse<typeof MonitorListResponseDesc>;

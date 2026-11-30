@@ -10,6 +10,8 @@ export type FlatScalar = {
   type: 'string' | 'integer' | 'number' | 'boolean';
   nullable: boolean;
   enum?: string[];
+  /** Response only: the members of a scalar type union such as ["string","number","boolean"], sorted. */
+  scalars?: string[];
 };
 export type FlatObject = { type: 'object'; nullable: boolean; properties: Record<string, FlatSchema>; required: string[] };
 export type FlatArray = { type: 'array'; nullable: boolean; items: FlatSchema };
@@ -42,6 +44,7 @@ type Merged = {
   type?: string;
   nullable: boolean;
   enum?: unknown[];
+  scalars?: string[];
   properties?: Map<string, Def[]>;
   required: Set<string>;
   items?: Def[];
@@ -112,6 +115,7 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
       const scalarUnion = ctx.context === 'response' && nonNull.length > 1 && nonNull.every((x) => SCALAR_TYPES.has(x as string));
       if (scalarUnion) {
         own.nullable = nonNull.length !== t.length;
+        own.scalars = [...(nonNull as string[])].sort();
         t = 'string';
       } else {
         if (nonNull.length !== 1 || nonNull.length === t.length) fail(where, `unsupported type ${JSON.stringify(t)}`);
@@ -155,6 +159,7 @@ function combine(a: Merged, b: Merged, where: string): Merged {
   }
   if (a.type && b.type && a.type !== b.type) fail(where, `conflicting types "${a.type}" and "${b.type}"`);
   if (a.enum && b.enum && !sameJSON(a.enum, b.enum)) fail(where, 'conflicting enums');
+  if (a.scalars && b.scalars && !sameJSON(a.scalars, b.scalars)) fail(where, 'conflicting scalar type unions');
   const out: Merged = {
     nullable: a.nullable || b.nullable,
     required: new Set([...a.required, ...b.required]),
@@ -163,6 +168,8 @@ function combine(a: Merged, b: Merged, where: string): Merged {
   if (type !== undefined) out.type = type;
   const en = a.enum ?? b.enum;
   if (en !== undefined) out.enum = en;
+  const scalars = a.scalars ?? b.scalars;
+  if (scalars !== undefined) out.scalars = scalars;
   if (a.items || b.items) out.items = [...(a.items ?? []), ...(b.items ?? [])];
   if (a.values || b.values) out.values = [...(a.values ?? []), ...(b.values ?? [])];
   if (a.properties || b.properties) {
@@ -211,6 +218,7 @@ function build(ctx: Ctx, m: Merged, where: string): FlatSchema {
   if (m.items) fail(where, `"${type}" with "items"`);
   if (!SCALAR_TYPES.has(type)) fail(where, `unsupported type "${type}"`);
   const out: FlatScalar = { type: type as FlatScalar['type'], nullable: m.nullable };
+  if (m.scalars) out.scalars = [...m.scalars];
   if (m.enum) {
     if (type !== 'string' || !m.enum.every((e) => typeof e === 'string')) fail(where, 'only string enums are supported');
     out.enum = [...(m.enum as string[])];

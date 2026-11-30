@@ -243,7 +243,12 @@ describe('Monitor schema shapes', () => {
 
   test('a union of scalar types is a scalar in responses and rejected in requests', () => {
     const s = specWith({ type: 'object', properties: { v: { type: ['string', 'number', 'boolean'] } } });
-    expect(flattenSchema(s, '#/components/schemas/X', 'response').properties.v).toEqual({ type: 'string', nullable: false });
+    // Compared as a string scalar, with its members kept so spec-drift sees a member removed or added.
+    expect(flattenSchema(s, '#/components/schemas/X', 'response').properties.v).toEqual({
+      type: 'string',
+      nullable: false,
+      scalars: ['boolean', 'number', 'string'],
+    });
     expect(() => flattenSchema(s, '#/components/schemas/X', 'request')).toThrow(/unsupported type/);
   });
 });
