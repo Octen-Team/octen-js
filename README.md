@@ -208,6 +208,73 @@ Embedding notes: `data.results[i].index` is the position in `input`. `input_type
 
 `BusinessEntity` note: the TypeScript type lists the two variants that exist today, `company` and `person`, so `entity.type === 'company'` narrows the type. The server can add new `type` values at any time and the SDK returns them unchanged at runtime, so always keep a `default` branch like the one above.
 
+### Monitor API
+
+A monitor watches a **topic** (new results for a search query) or up to 10 **pages** (changes to their content) on a schedule, and records an event when something worth knowing changes. Events reach you by webhook, by email, or by reading them with `listEvents`. Each account can have up to 30 monitors.
+
+```ts
+const m = await client.monitors.create({
+  type: 'topic',
+  topic: { query: 'solid-state battery breakthroughs' },
+  condition: 'a substantive new development',
+  schedule: { interval: '1d' },
+});
+const id = m.data?.monitor_id as string;
+
+const events = await client.monitors.listEvents(id, { limit: 20 });
+for (const e of events.data?.events ?? []) console.log(e.change_status, e.title, e.url);
+
+await client.monitors.update(id, { status: 'paused' }); // stop scheduled runs
+await client.monitors.update(id, { status: 'active' }); // resume them
+await client.monitors.delete(id); // can't be undone
+```
+
+A page monitor takes `page: { urls: [...], output_schema: [...] }` instead of `topic`.
+
+| Method | Endpoint |
+|---|---|
+| `monitors.create(params)` | `POST /monitors` |
+| `monitors.list(params?)` | `GET /monitors` |
+| `monitors.get(monitorId)` | `GET /monitors/{id}` |
+| `monitors.update(monitorId, params)` | `PATCH /monitors/{id}` |
+| `monitors.delete(monitorId)` | `DELETE /monitors/{id}` |
+| `monitors.trigger(monitorId)` | `POST /monitors/{id}/trigger` |
+| `monitors.listRuns(monitorId, params?)` | `GET /monitors/{id}/runs` |
+| `monitors.getRun(monitorId, runId)` | `GET /monitors/{id}/runs/{run_id}` |
+| `monitors.listEvents(monitorId, params?)` | `GET /monitors/{id}/events` |
+
+Every method also takes request options as its last argument. List methods return `data.next_cursor`; pass it as `cursor` for the next page.
+
+**`update` sends only what you pass.** A key left out or `undefined` leaves the field unchanged; `null` removes `condition`, `webhook`, `email` or `metadata`, and resets a `topic` sub-field to its default, for example `topic: { include_domains: null }`. `status`, `name`, `topic`, `page` and `schedule` can't be `null`. `webhook: { rotate_secret: true }` rotates the signing secret without changing the URL, and a replacement `schedule` needs `interval` or `cron`.
+
+**Writes are not retried after they may have been sent.** `create`, `update`, `delete` and `trigger` are retried only on HTTP 429 or a network error before the request was sent: the API has no idempotency key, so a retried `create` could leave two monitors. After a timeout or a 5xx on one of them, check with `get` or `list` before trying again.
+
+**Local checks** (`OctenValidationError` before sending, with `field` naming the path): `type` is `'topic'` or `'page'` and has its settings; `topic.query` is not blank and is at most 500 characters; `page.urls` has 1 to 10 http(s) URLs of at most 2048 bytes, each with a valid host and no control characters; `output_schema` has at most 20 fields; `name` is at most 256 and `condition` at most 1000 characters; `metadata` has at most 8 pairs, keys up to 16 and values up to 512 characters; `email.to` has 1 to 5 addresses; `webhook.url` is https; `schedule` has `interval` or `cron`, not both; `limit` is an integer from 1 to 100 (1 to 20 for events); `page_no` is an integer from 1 to 10000 and not combined with `cursor`; ids are not blank, `.` or `..`, and are URL-encoded in the path.
+
+**Common error codes** (`OctenAPIError.code`): `409101` a run is still in progress (`trigger`), `409103` the monitor is paused (`trigger`; resume it first), `409102` a concurrent update conflicted (safe to retry yourself), `429101` less than 3 seconds since the last manual trigger, `404101` the monitor does not exist.
+
+**Verifying webhooks.** With a webhook, `create` (or `update` adding one, or rotating the secret) returns `data.webhook.secret` once. Store it and verify each delivery against the **raw** request body:
+
+```ts
+import { verifyWebhook, OctenWebhookVerificationError } from '@octen.ai/sdk';
+
+export default {
+  async fetch(request: Request, env: { OCTEN_WEBHOOK_SECRET: string }) {
+    const body = await request.text();
+    try {
+      await verifyWebhook({ body, headers: request.headers, secret: env.OCTEN_WEBHOOK_SECRET });
+    } catch (err) {
+      if (err instanceof OctenWebhookVerificationError) return new Response(null, { status: 401 });
+      throw err;
+    }
+    const payload = JSON.parse(body); // one delivery per run: deduplicate on (monitor_id, run_id)
+    return new Response(null, { status: 204 });
+  },
+};
+```
+
+`verifyWebhook` checks `X-Octen-Signature` (HMAC-SHA256) with Web Crypto, so it runs on Node 20+, Deno, Bun and Cloudflare Workers, and rejects an `X-Octen-Timestamp` more than 300 seconds from now (`toleranceSeconds` changes that). It needs no API key. `headers` can be a `Headers` object or a plain object such as Node's `req.headers`. The `MonitorWebhookPayload` type describes the body. In run items and events, the values of `changed` are typed `unknown`: each field's `previous` and `current` can be a string, number or boolean.
+
 ### Local validation
 
 Before sending anything the SDK checks the required input and rejects keys it does not know, at every nesting level (`OctenValidationError`, with the offending path in `field`, for example `highlight.max_token`). It does not check value ranges (for example `count`); out-of-range values come back from the server as a 400 (`OctenBadRequestError`). Keys whose value is `undefined` are treated as not passed. Values that JSON would silently turn into `null` are rejected instead: `NaN` and `Infinity` anywhere, and `undefined` items inside arrays (`field` is then the item's path, for example `include_domains[1]`). `broadSearch`'s `search_options` takes the same keys as `search`, except `query`.
@@ -321,6 +388,7 @@ The message is taken from the response body's `msg`, `message`, `detail` or `err
 - Aborts through `signal` (`OctenAbortError`): the SDK stops immediately.
 - Network errors after the request was sent (a connection reset mid-response, an edge gateway recycling the connection) and any network error the SDK cannot classify as "before sending". On Bun, Deno and Cloudflare Workers `fetch` only throws a plain `TypeError`, so network errors are never retried there.
 - Other 4xx statuses.
+- For Monitor writes (`create`, `update`, `delete`, `trigger`), a 408 or 5xx: only a 429 or a network error before sending is retried. See [Monitor API](#monitor-api).
 
 **Known residual risk of double billing.** There are no idempotency keys yet, so two situations can bill a request twice or bill a request that looked like it failed:
 
