@@ -36,7 +36,8 @@ describe.skipIf(!enabled)('live: Monitor API', () => {
     }
   }
 
-  it('runs the whole monitor lifecycle', { timeout: 420_000 }, async () => {
+  // Up to 300 s for the first run and 120 s for the manual one, plus time for every call and the cleanup.
+  it('runs the whole monitor lifecycle', { timeout: 600_000 }, async () => {
     const names = [`[sdk-live] typescript ${STAMP}`, `[sdk-live] typescript page ${STAMP}`];
     const created: string[] = [];
     const log: unknown[] = [];
@@ -81,8 +82,14 @@ describe.skipIf(!enabled)('live: Monitor API', () => {
       const rotated = (await client.monitors.update(id, { webhook: { rotate_secret: true } })).data?.webhook?.secret;
       expect(typeof rotated === 'string' && rotated !== first, 'rotation returns a new secret').toBe(true);
       const removed = await client.monitors.update(id, { webhook: null, condition: null });
+      expect(removed.data?.monitor_id).toBe(id);
       expect(removed.data?.webhook ?? null).toBeNull();
       expect(removed.data?.condition ?? null).toBeNull();
+      // Read back, so an update that answered without applying the change can't pass.
+      const after = await client.monitors.get(id);
+      expect(after.data?.monitor_id).toBe(id);
+      expect(after.data?.webhook ?? null).toBeNull();
+      expect(after.data?.condition ?? null).toBeNull();
 
       let manualRun: string | undefined;
       try {
