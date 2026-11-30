@@ -14,5 +14,33 @@
   {
     "path": "ExtractResponse.data.results[].category",
     "reason": "Nullable in the SDK: the spec's description says it is null when the category cannot be determined, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.include_domains",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.exclude_domains",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.highlight",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.full_content",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.include_images",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.topic.output_schema",
+    "reason": "Nullable in the SDK: the spec's description says to send null for a topic sub-field to reset it to its default, but the schema does not mark it nullable."
+  },
+  {
+    "path": "MonitorUpdateRequest.webhook.url#required",
+    "reason": "Optional in the SDK: the server accepts {\"rotate_secret\": true} without url when the monitor already has a webhook (Monitor Webhooks docs, Secret Management; verified on production 2026-11-30), but the schema marks url required."
   }
 ]

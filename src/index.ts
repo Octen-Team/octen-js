@@ -24,6 +24,23 @@ export type { DesignSearchParams, DesignSearchResponse } from './schema/designSe
 export type { EmbeddingParams, EmbeddingResponse } from './schema/embedding';
 export type { ExtractParams, ExtractResponse } from './schema/extract';
 export type { ImageSearchParams, ImageSearchResponse } from './schema/imageSearch';
+export type {
+  MonitorCreateParams,
+  MonitorCreateResponse,
+  MonitorDeleteResponse,
+  MonitorEventListResponse,
+  MonitorGetResponse,
+  MonitorListEventsParams,
+  MonitorListParams,
+  MonitorListResponse,
+  MonitorListRunsParams,
+  MonitorRunListResponse,
+  MonitorRunResponse,
+  MonitorTriggerResponse,
+  MonitorUpdateParams,
+  MonitorUpdateResponse,
+  MonitorWebhookPayload,
+} from './schema/monitor';
 export type { NewsSearchParams, NewsSearchResponse } from './schema/newsSearch';
 export type { PlaceSearchParams, PlaceSearchResponse } from './schema/placeSearch';
 export type { PulseSearchParams, PulseSearchResponse } from './schema/pulseSearch';

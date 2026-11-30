@@ -30,7 +30,9 @@ function walk(mode: Mode, desc: Desc, flat: FlatSchema, path: string, known: Set
       if (mode === 'request') {
         const sdkReq = child.required === true;
         const specReq = flat.required.includes(key);
-        if (sdkReq !== specReq) out.push(`${p}: required mismatch (sdk ${sdkReq}, spec ${specReq})`);
+        // A known diff may only make a field optional in the SDK that the spec requires; the reverse is always reported
+        if (!sdkReq && specReq && known.has(`${p}#required`)) used.add(`${p}#required`);
+        else if (sdkReq !== specReq) out.push(`${p}: required mismatch (sdk ${sdkReq}, spec ${specReq})`);
       }
       walk(mode, child, specChild, p, known, used, out);
     }

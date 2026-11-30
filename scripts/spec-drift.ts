@@ -24,6 +24,20 @@ const ENDPOINTS = [
   '/vl-embedding',
 ];
 
+// Monitor API operations: [method, path, has a request body]. Value limits the SDK checks locally (lengths, counts)
+// are not compared here; the schemas' structure is.
+const MONITOR_OPS = [
+  ['post', '/monitors', true],
+  ['get', '/monitors', false],
+  ['get', '/monitors/{id}', false],
+  ['patch', '/monitors/{id}', true],
+  ['delete', '/monitors/{id}', false],
+  ['post', '/monitors/{id}/trigger', false],
+  ['get', '/monitors/{id}/runs', false],
+  ['get', '/monitors/{id}/runs/{run_id}', false],
+  ['get', '/monitors/{id}/events', false],
+] as const;
+
 // flattenSchema drops minItems/maxItems; these arrays are checked locally (exactly one input, 1-20 URLs, 1-1000 texts,
 // 1-20 VL contents), so compare their bounds too
 const CARDINALITY = [
@@ -56,10 +70,10 @@ function isRaw(v: unknown): v is Raw {
 }
 
 // Take each endpoint's request / response schema ref from paths, so renamed schemas are still followed
-function schemaRef(spec: OpenAPI, path: string, side: 'request' | 'response'): string {
+function schemaRef(spec: OpenAPI, path: string, side: 'request' | 'response', method = 'post'): string {
   const paths = spec.paths;
-  const op = isRaw(paths) && isRaw(paths[path]) ? (paths[path] as Raw).post : undefined;
-  if (!isRaw(op)) throw new Error(`${path}: POST operation not found`);
+  const op = isRaw(paths) && isRaw(paths[path]) ? (paths[path] as Raw)[method] : undefined;
+  if (!isRaw(op)) throw new Error(`${path}: ${method.toUpperCase()} operation not found`);
   const holder =
     side === 'request' ? op.requestBody : isRaw(op.responses) ? op.responses['200'] : undefined;
   const content = isRaw(holder) ? holder.content : undefined;
@@ -85,6 +99,8 @@ function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: s
     }
   } else if (a.type === 'array' && b.type === 'array') {
     diffFlat(a.items, b.items, `${where}[]`, out);
+  } else if (a.type === 'map' && b.type === 'map') {
+    diffFlat(a.values, b.values, `${where}{*}`, out);
   } else if (a.type === 'union' && b.type === 'union') {
     if (a.tag !== b.tag) out.push(`${where}: discriminator ${a.tag} -> ${b.tag}`);
     const tags = [...new Set([...Object.keys(a.variants), ...Object.keys(b.variants)])].sort();
@@ -182,6 +198,14 @@ function flattenAll(spec: OpenAPI): Map<string, FlatSchema> {
   for (const path of ENDPOINTS) {
     flat.set(`${path} request`, flattenSchema(spec, schemaRef(spec, path, 'request'), 'request'));
     flat.set(`${path} response`, flattenSchema(spec, schemaRef(spec, path, 'response'), 'response'));
+  }
+  for (const [method, path, hasRequest] of MONITOR_OPS) {
+    const label = `${method.toUpperCase()} ${path}`;
+    if (hasRequest) flat.set(`${label} request`, flattenSchema(spec, schemaRef(spec, path, 'request', method), 'request'));
+    flat.set(`${label} response`, flattenSchema(spec, schemaRef(spec, path, 'response', method), 'response'));
+  }
+  {
+    flat.set('MonitorWebhookPayload', flattenSchema(spec, '#/components/schemas/MonitorWebhookPayload', 'response'));
   }
   return flat;
 }

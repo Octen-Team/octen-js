@@ -16,6 +16,22 @@ import {
 } from '../../src/schema/search';
 import { VideoSearchRequestDesc, VideoSearchResponseDesc } from '../../src/schema/videoSearch';
 import { VLEmbeddingRequestDesc, VLEmbeddingResponseDesc } from '../../src/schema/vlEmbedding';
+import {
+  MonitorCreateRequestDesc,
+  MonitorCreateResponseDesc,
+  MonitorDeleteResponseDesc,
+  MonitorEventListResponseDesc,
+  MonitorGetResponseDesc,
+  MonitorListResponseDesc,
+  MonitorRunListResponseDesc,
+  MonitorRunResponseDesc,
+  MonitorTriggerResponseDesc,
+  MonitorUpdateRequestDesc,
+  MonitorUpdateResponseDesc,
+  MonitorWebhookPayloadDesc,
+} from '../../src/schema/monitor';
+import { MonitorsResource } from '../../src/resources/monitors';
+import type { HttpCore } from '../../src/core/http';
 import type { ObjectDesc } from '../../src/schema/descriptor';
 import { DesignSearchResource } from '../../src/resources/designSearch';
 import { EmbeddingResource } from '../../src/resources/embedding';
@@ -156,7 +172,11 @@ describe('OpenAPI contract', () => {
 
   // An entry pointing at a schema that is not compared would never be checked, so stale entries would hide
   test('every known_diffs entry points at a schema this test compares', () => {
-    const compared = new Set(endpoints.flatMap((ep) => [ep.request[0], ep.response[0]]));
+    const compared = new Set([
+      ...endpoints.flatMap((ep) => [ep.request[0], ep.response[0]]),
+      ...monitorOps.flatMap((op) => [...(op.request ? [op.request[0]] : []), op.response[0]]),
+      'MonitorWebhookPayload',
+    ]);
     expect(knownDiffs.length).toBeGreaterThan(0);
     for (const d of knownDiffs) {
       expect(compared, `${d.path} root schema`).toContain(d.path.split('.')[0]);
@@ -172,3 +192,111 @@ describe('OpenAPI contract', () => {
     }
   });
 });
+
+// Monitor API: every operation, its schemas and the method and path the SDK sends.
+type MonitorOp = {
+  method: 'get' | 'post' | 'patch' | 'delete';
+  path: string;
+  request: [string, ObjectDesc] | null;
+  response: [string, ObjectDesc];
+  send: (core: HttpCore) => Promise<unknown>;
+  url: string;
+};
+
+const monitorOps: MonitorOp[] = [
+  {
+    method: 'post', path: '/monitors', url: '/monitors',
+    request: ['MonitorCreateRequest', MonitorCreateRequestDesc],
+    response: ['MonitorCreateResponse', MonitorCreateResponseDesc],
+    send: (core) => new MonitorsResource(core).create({ type: 'topic', topic: { query: 'q' } }),
+  },
+  {
+    method: 'get', path: '/monitors', url: '/monitors', request: null,
+    response: ['MonitorListResponse', MonitorListResponseDesc],
+    send: (core) => new MonitorsResource(core).list(),
+  },
+  {
+    method: 'get', path: '/monitors/{id}', url: '/monitors/mon_1', request: null,
+    response: ['MonitorGetResponse', MonitorGetResponseDesc],
+    send: (core) => new MonitorsResource(core).get('mon_1'),
+  },
+  {
+    method: 'patch', path: '/monitors/{id}', url: '/monitors/mon_1',
+    request: ['MonitorUpdateRequest', MonitorUpdateRequestDesc],
+    response: ['MonitorUpdateResponse', MonitorUpdateResponseDesc],
+    send: (core) => new MonitorsResource(core).update('mon_1', { status: 'paused' }),
+  },
+  {
+    method: 'delete', path: '/monitors/{id}', url: '/monitors/mon_1', request: null,
+    response: ['MonitorDeleteResponse', MonitorDeleteResponseDesc],
+    send: (core) => new MonitorsResource(core).delete('mon_1'),
+  },
+  {
+    method: 'post', path: '/monitors/{id}/trigger', url: '/monitors/mon_1/trigger', request: null,
+    response: ['MonitorTriggerResponse', MonitorTriggerResponseDesc],
+    send: (core) => new MonitorsResource(core).trigger('mon_1'),
+  },
+  {
+    method: 'get', path: '/monitors/{id}/runs', url: '/monitors/mon_1/runs', request: null,
+    response: ['MonitorRunListResponse', MonitorRunListResponseDesc],
+    send: (core) => new MonitorsResource(core).listRuns('mon_1'),
+  },
+  {
+    method: 'get', path: '/monitors/{id}/runs/{run_id}', url: '/monitors/mon_1/runs/run_1', request: null,
+    response: ['MonitorRunResponse', MonitorRunResponseDesc],
+    send: (core) => new MonitorsResource(core).getRun('mon_1', 'run_1'),
+  },
+  {
+    method: 'get', path: '/monitors/{id}/events', url: '/monitors/mon_1/events', request: null,
+    response: ['MonitorEventListResponse', MonitorEventListResponseDesc],
+    send: (core) => new MonitorsResource(core).listEvents('mon_1'),
+  },
+];
+
+describe('OpenAPI contract: Monitor API', () => {
+  type Op = {
+    requestBody?: { content?: Record<string, { schema?: { $ref?: string } }> };
+    responses?: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }>;
+  };
+  const paths = spec.paths as Record<string, Record<string, Op>>;
+
+  for (const op of monitorOps) {
+    const label = `${op.method.toUpperCase()} ${op.path}`;
+    if (op.request) {
+      const [name, desc] = op.request;
+      test(`${label}: ${name} matches the public spec`, () => {
+        expect(compareRequest(desc, flattenSchema(spec, ref(name)), knownDiffs, name)).toEqual([]);
+      });
+    }
+    test(`${label}: ${op.response[0]} matches the public spec`, () => {
+      const [name, desc] = op.response;
+      expect(compareResponse(desc, flattenSchema(spec, ref(name), 'response'), knownDiffs, name)).toEqual([]);
+    });
+    test(`${label}: snapshot refs match and the SDK sends there`, async () => {
+      const specOp = paths[op.path]?.[op.method];
+      expect(specOp, label).toBeDefined();
+      if (op.request) expect(specOp?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(ref(op.request[0]));
+      else expect(specOp?.requestBody).toBeUndefined();
+      expect(specOp?.responses?.['200']?.content?.['application/json']?.schema?.$ref).toBe(ref(op.response[0]));
+      const { core, requests } = makeFetch({ code: 0, request_id: 'r', data: { monitor_id: 'mon_1', run_id: 'run_1' } });
+      await op.send(core);
+      expect(requests.map((c) => [c.method, c.url])).toEqual([[op.method.toUpperCase(), `${BASE}${op.url}`]]);
+    });
+  }
+
+  test('MonitorWebhookPayload matches the public spec', () => {
+    expect(
+      compareResponse(MonitorWebhookPayloadDesc, flattenSchema(spec, ref('MonitorWebhookPayload'), 'response'), knownDiffs, 'MonitorWebhookPayload'),
+    ).toEqual([]);
+  });
+
+  test('Monitor response descriptors only mark request_id as required', () => {
+    for (const op of monitorOps) {
+      const required = Object.entries(op.response[1].fields)
+        .filter(([, d]) => d.required === true)
+        .map(([k]) => k);
+      expect(required, op.response[0]).toEqual(['request_id']);
+    }
+  });
+});
+

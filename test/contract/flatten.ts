@@ -82,7 +82,8 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     const freeFormMap = node[key] === true && node.properties === undefined;
     if (key === 'additionalProperties' && ctx.context === 'response' && freeFormMap) continue;
     // A typed map: additionalProperties is a schema with a type, and there are no properties
-    const typedMap = isRaw(node[key]) && (node[key] as Raw).type !== undefined && node.properties === undefined;
+    const ap = node[key];
+    const typedMap = isRaw(ap) && (ap.type !== undefined || ap.$ref !== undefined) && node.properties === undefined;
     if (key === 'additionalProperties' && typedMap) continue;
     if (UNION_KEYWORDS.has(key) && ctx.context === 'response' && viaRef !== undefined && RESPONSE_UNIONS.has(viaRef)) continue;
     fail(where, `unsupported keyword "${key}" in ${ctx.context} schema`);
@@ -106,9 +107,17 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     if (Array.isArray(t)) {
       // OpenAPI 3.1 form ["string", "null"]
       const nonNull = t.filter((x) => x !== 'null');
-      if (nonNull.length !== 1 || nonNull.length === t.length) fail(where, `unsupported type ${JSON.stringify(t)}`);
-      own.nullable = true;
-      t = nonNull[0];
+      // Responses compare names and nullability only, so a value that may be one of several scalars
+      // (Monitor field changes: string, number or boolean) is compared as a scalar.
+      const scalarUnion = ctx.context === 'response' && nonNull.length > 1 && nonNull.every((x) => SCALAR_TYPES.has(x as string));
+      if (scalarUnion) {
+        own.nullable = nonNull.length !== t.length;
+        t = 'string';
+      } else {
+        if (nonNull.length !== 1 || nonNull.length === t.length) fail(where, `unsupported type ${JSON.stringify(t)}`);
+        own.nullable = true;
+        t = nonNull[0];
+      }
     }
     if (typeof t !== 'string') fail(where, `unsupported type ${JSON.stringify(t)}`);
     own.type = t;

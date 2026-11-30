@@ -6,6 +6,7 @@ import { DesignSearchResource } from './resources/designSearch';
 import { EmbeddingResource } from './resources/embedding';
 import { ExtractResource } from './resources/extract';
 import { ImageSearchResource } from './resources/imageSearch';
+import { MonitorsResource } from './resources/monitors';
 import { PlaceSearchResource } from './resources/placeSearch';
 import { SearchResource } from './resources/search';
 import { VideoSearchResource } from './resources/videoSearch';
@@ -104,6 +105,8 @@ export default class Octen {
   readonly extract: ExtractResource;
   readonly embedding: EmbeddingResource;
   readonly vlEmbedding: VLEmbeddingResource;
+  /** Monitor API: watch a topic or pages on a schedule. */
+  readonly monitors: MonitorsResource;
 
   constructor(opts: ClientOptions = {}) {
     if (isBrowser() && opts.dangerouslyAllowBrowser !== true) {
@@ -135,5 +138,6 @@ export default class Octen {
     this.extract = new ExtractResource(http, opts.timeout !== undefined);
     this.embedding = new EmbeddingResource(http);
     this.vlEmbedding = new VLEmbeddingResource(http);
+    this.monitors = new MonitorsResource(http);
   }
 }

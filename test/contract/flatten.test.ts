@@ -224,3 +224,27 @@ describe('typed maps (additionalProperties: <schema>)', () => {
   });
 });
 
+describe('Monitor schema shapes', () => {
+  test('a map whose values are a $ref flattens to a map', () => {
+    const s: OpenAPI = {
+      components: {
+        schemas: {
+          V: { type: 'object', properties: { a: { type: 'boolean' } } },
+          X: { type: 'object', properties: { m: { type: 'object', additionalProperties: { $ref: '#/components/schemas/V' } } } },
+        },
+      },
+    };
+    expect(flattenSchema(s, '#/components/schemas/X', 'response').properties.m).toEqual({
+      type: 'map',
+      nullable: false,
+      values: { type: 'object', nullable: false, properties: { a: { type: 'boolean', nullable: false } }, required: [] },
+    });
+  });
+
+  test('a union of scalar types is a scalar in responses and rejected in requests', () => {
+    const s = specWith({ type: 'object', properties: { v: { type: ['string', 'number', 'boolean'] } } });
+    expect(flattenSchema(s, '#/components/schemas/X', 'response').properties.v).toEqual({ type: 'string', nullable: false });
+    expect(() => flattenSchema(s, '#/components/schemas/X', 'request')).toThrow(/unsupported type/);
+  });
+});
+

@@ -161,7 +161,8 @@ export class HttpCore {
       if (value !== undefined) query.append(key, String(value));
     }
     if ([...query.keys()].length > 0) url += `?${query.toString()}`;
-    const hasBody = method === 'POST' || method === 'PATCH';
+    // A POST without a body (Monitor trigger) sends none, like GET and DELETE.
+    const hasBody = (method === 'POST' || method === 'PATCH') && init.body !== undefined;
     const payload = hasBody ? this.serialize(init.body) : undefined;
     const idempotent = init.idempotent ?? true;
     if (req.timeout != null) assertValidTimeout(req.timeout);
