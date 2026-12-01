@@ -29,6 +29,43 @@ export type APIErrorInit = {
   body: unknown;
 };
 
+// A Monitor create or update body carries a new webhook signing secret; an error built from it
+// must not keep the secret, since errors end up in logs.
+const WEBHOOK_SECRET = /octen_whsec_[0-9A-Za-z]+/g;
+
+function leaf(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(WEBHOOK_SECRET, 'octen_whsec_***');
+  if (Array.isArray(value)) return [];
+  if (value !== null && typeof value === 'object') return {};
+  return value;
+}
+
+// Iterative, so a deeply nested error body can't turn into a RangeError that hides the API error;
+// objects already copied are reused, so a cyclic body built by hand terminates.
+function redactSecrets(value: unknown): unknown {
+  const top = leaf(value);
+  const copies = new Map<object, unknown>();
+  const stack: Array<[unknown, unknown]> = [[value, top]];
+  if (value !== null && typeof value === 'object') copies.set(value, top);
+  while (stack.length > 0) {
+    const [src, dst] = stack.pop() as [unknown, unknown];
+    if (src === null || typeof src !== 'object') continue;
+    for (const [key, item] of Object.entries(src)) {
+      const isObject = item !== null && typeof item === 'object';
+      const seen = isObject && copies.has(item);
+      const copy = seen ? copies.get(item) : leaf(item);
+      if (Array.isArray(dst)) dst.push(copy);
+      // defineProperty keeps a literal "__proto__" key as an own property.
+      else Object.defineProperty(dst, leaf(key) as string, { value: copy, enumerable: true, writable: true, configurable: true });
+      if (isObject && !seen) {
+        copies.set(item, copy);
+        stack.push([item, copy]);
+      }
+    }
+  }
+  return top;
+}
+
 export class OctenAPIError extends OctenError {
   static {
     setName(this, 'OctenAPIError');
@@ -37,14 +74,15 @@ export class OctenAPIError extends OctenError {
   readonly status: number;
   readonly code: number | null;
   readonly requestId: string | null;
+  /** The response body (parsed JSON, else the raw text), with any webhook signing secret masked. */
   readonly body: unknown;
 
   constructor(init: APIErrorInit) {
-    super(init.message);
+    super(redactSecrets(init.message) as string);
     this.status = init.status;
     this.code = init.code;
     this.requestId = init.requestId;
-    this.body = init.body;
+    this.body = redactSecrets(init.body);
   }
 }
 
@@ -109,6 +147,17 @@ export class OctenAbortError extends OctenError {
   }
 
   constructor(message = 'Request was aborted.', options?: { cause?: unknown }) {
+    super(message, options);
+  }
+}
+
+/** A Monitor webhook request failed signature or timestamp verification; reject it. */
+export class OctenWebhookVerificationError extends OctenError {
+  static {
+    setName(this, 'OctenWebhookVerificationError');
+  }
+
+  constructor(message = 'Webhook verification failed.', options?: { cause?: unknown }) {
     super(message, options);
   }
 }

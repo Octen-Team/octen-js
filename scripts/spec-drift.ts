@@ -24,6 +24,20 @@ const ENDPOINTS = [
   '/vl-embedding',
 ];
 
+// Monitor API operations: [method, path, has a request body]. Value limits the SDK checks locally (lengths, counts)
+// are not compared here; the schemas' structure is.
+const MONITOR_OPS = [
+  ['post', '/monitors', true],
+  ['get', '/monitors', false],
+  ['get', '/monitors/{id}', false],
+  ['patch', '/monitors/{id}', true],
+  ['delete', '/monitors/{id}', false],
+  ['post', '/monitors/{id}/trigger', false],
+  ['get', '/monitors/{id}/runs', false],
+  ['get', '/monitors/{id}/runs/{run_id}', false],
+  ['get', '/monitors/{id}/events', false],
+] as const;
+
 // flattenSchema drops minItems/maxItems; these arrays are checked locally (exactly one input, 1-20 URLs, 1-1000 texts,
 // 1-20 VL contents), so compare their bounds too
 const CARDINALITY = [
@@ -56,10 +70,10 @@ function isRaw(v: unknown): v is Raw {
 }
 
 // Take each endpoint's request / response schema ref from paths, so renamed schemas are still followed
-function schemaRef(spec: OpenAPI, path: string, side: 'request' | 'response'): string {
+function schemaRef(spec: OpenAPI, path: string, side: 'request' | 'response', method = 'post'): string {
   const paths = spec.paths;
-  const op = isRaw(paths) && isRaw(paths[path]) ? (paths[path] as Raw).post : undefined;
-  if (!isRaw(op)) throw new Error(`${path}: POST operation not found`);
+  const op = isRaw(paths) && isRaw(paths[path]) ? (paths[path] as Raw)[method] : undefined;
+  if (!isRaw(op)) throw new Error(`${path}: ${method.toUpperCase()} operation not found`);
   const holder =
     side === 'request' ? op.requestBody : isRaw(op.responses) ? op.responses['200'] : undefined;
   const content = isRaw(holder) ? holder.content : undefined;
@@ -76,6 +90,12 @@ function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: s
   if (b === undefined) return void out.push(`${where}: removed from live spec (was ${a.type})`);
   if (a.type !== b.type) return void out.push(`${where}: type ${a.type} -> ${b.type}`);
   if (a.nullable !== b.nullable) out.push(`${where}: nullable ${a.nullable} -> ${b.nullable}`);
+  const scalarsA = 'scalars' in a ? a.scalars : undefined;
+  const scalarsB = 'scalars' in b ? b.scalars : undefined;
+  if (JSON.stringify(scalarsA) !== JSON.stringify(scalarsB)) {
+    const show = (x: string[] | undefined) => (x ? JSON.stringify(x) : 'none');
+    out.push(`${where}: scalar types ${show(scalarsA)} -> ${show(scalarsB)}`);
+  }
 
   if (a.type === 'object' && b.type === 'object') {
     const keys = [...new Set([...Object.keys(a.properties), ...Object.keys(b.properties)])].sort();
@@ -85,6 +105,8 @@ function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: s
     }
   } else if (a.type === 'array' && b.type === 'array') {
     diffFlat(a.items, b.items, `${where}[]`, out);
+  } else if (a.type === 'map' && b.type === 'map') {
+    diffFlat(a.values, b.values, `${where}{*}`, out);
   } else if (a.type === 'union' && b.type === 'union') {
     if (a.tag !== b.tag) out.push(`${where}: discriminator ${a.tag} -> ${b.tag}`);
     const tags = [...new Set([...Object.keys(a.variants), ...Object.keys(b.variants)])].sort();
@@ -183,7 +205,46 @@ function flattenAll(spec: OpenAPI): Map<string, FlatSchema> {
     flat.set(`${path} request`, flattenSchema(spec, schemaRef(spec, path, 'request'), 'request'));
     flat.set(`${path} response`, flattenSchema(spec, schemaRef(spec, path, 'response'), 'response'));
   }
+  for (const [method, path, hasRequest] of MONITOR_OPS) {
+    const label = `${method.toUpperCase()} ${path}`;
+    // A body added to an operation the SDK calls without one is drift too.
+    const paths = spec.paths as Record<string, Record<string, { requestBody?: unknown }>> | undefined;
+    if (hasRequest || paths?.[path]?.[method]?.requestBody !== undefined) {
+      flat.set(`${label} request`, flattenSchema(spec, schemaRef(spec, path, 'request', method), 'request'));
+    }
+    flat.set(`${label} response`, flattenSchema(spec, schemaRef(spec, path, 'response', method), 'response'));
+  }
+  flat.set('webhook payload', flattenSchema(spec, webhookPayloadRef(spec), 'response'));
   return flat;
+}
+
+// The payload schema as the webhook operation names it, so a repointed or removed webhook body is drift.
+function webhookPayloadRef(spec: OpenAPI): string {
+  const hooks = spec.webhooks as Record<string, { post?: { requestBody?: { content?: Record<string, { schema?: { $ref?: unknown } }> } } }> | undefined;
+  const r = hooks?.['monitor.run.completed']?.post?.requestBody?.content?.['application/json']?.schema?.$ref;
+  if (typeof r !== 'string') throw new Error('webhooks.monitor.run.completed has no JSON request body $ref');
+  return r;
+}
+
+// The query parameters of each Monitor GET operation as JSON: names, types, enums, bounds and requiredness.
+function monitorQueryAll(spec: OpenAPI): Map<string, string> {
+  type Param = { $ref?: string; name?: string; in?: string; required?: boolean; schema?: Record<string, unknown> };
+  const paths = spec.paths as Record<string, Record<string, { parameters?: Param[] }>>;
+  const shared = (spec.components as { parameters?: Record<string, Param> } | undefined)?.parameters ?? {};
+  const out = new Map<string, string>();
+  for (const [method, path] of MONITOR_OPS) {
+    if (method !== 'get') continue;
+    const params = (paths[path]?.[method]?.parameters ?? [])
+      .map((p) => (p.$ref ? shared[p.$ref.replace('#/components/parameters/', '')] ?? p : p))
+      .filter((p) => p.in === 'query')
+      .map((p) => {
+        const { type, enum: values, minimum, maximum } = p.schema ?? {};
+        return { name: p.name, required: p.required === true, type, enum: values, minimum, maximum };
+      })
+      .sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    out.set(`GET ${path} query`, JSON.stringify(params));
+  }
+  return out;
 }
 
 async function downloadLive(): Promise<OpenAPI> {
@@ -215,7 +276,7 @@ async function main(): Promise<number> {
     snapshot = flattenAll(spec);
     snapshotBounds = cardinalityAll(spec);
     snapshotLimits = limitTextAll(spec);
-    snapshotValues = valueBoundsAll(spec);
+    snapshotValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
   } catch (err) {
     console.error(`cannot read the snapshot (${SNAPSHOT_PATH}): ${String(err)}`);
     return 2;
@@ -225,7 +286,7 @@ async function main(): Promise<number> {
     live = flattenAll(spec);
     liveBounds = cardinalityAll(spec);
     liveLimits = limitTextAll(spec);
-    liveValues = valueBoundsAll(spec);
+    liveValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
   } catch (err) {
     // A structure flattenSchema does not recognize in the live spec also needs a human look
     console.error(`cannot read the live spec (${LIVE_URL}): ${String(err)}`);
@@ -235,6 +296,9 @@ async function main(): Promise<number> {
   const differences: string[] = [];
   for (const [name, snap] of snapshot) {
     diffFlat(snap, live.get(name), name, differences);
+  }
+  for (const [name, added] of live) {
+    if (!snapshot.has(name)) diffFlat(undefined, added, name, differences);
   }
   for (const [name, bounds] of snapshotBounds) {
     diffCardinality(bounds, liveBounds.get(name) as Bounds, name, differences);

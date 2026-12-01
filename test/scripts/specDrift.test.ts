@@ -56,6 +56,56 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
   });
 
+  test('a Monitor field change value narrowed to string exits 1', () => {
+    const live = writeSpec('field-change.json', (s) => {
+      (s.components.schemas.MonitorFieldChange!.properties.current as Record<string, unknown>).type = 'string';
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/changed\{\*\}\.current: scalar types \["boolean","number","string"\] -> none/);
+    expect(r.status).toBe(1);
+  });
+
+  test('a new Monitor query parameter exits 1', () => {
+    const live = writeSpec('monitor-query.json', (s) => {
+      const op = (s as unknown as { paths: Record<string, Record<string, { parameters: unknown[] }>> }).paths['/monitors/{id}/runs']!.get!;
+      op.parameters.push({ name: 'since', in: 'query', schema: { type: 'string' } });
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/GET \/monitors\/\{id\}\/runs query/);
+    expect(r.out).toContain('since');
+    expect(r.status).toBe(1);
+  });
+
+  test('a lowered Monitor limit maximum exits 1', () => {
+    const live = writeSpec('monitor-limit.json', (s) => {
+      const op = (s as unknown as { paths: Record<string, Record<string, { parameters: { name?: string; schema?: { maximum?: number } }[] }>> }).paths['/monitors/{id}/events']!.get!;
+      op.parameters.find((p) => p.name === 'limit')!.schema!.maximum = 10;
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/GET \/monitors\/\{id\}\/events query/);
+    expect(r.status).toBe(1);
+  });
+
+  test('a request body added to trigger exits 1', () => {
+    const live = writeSpec('trigger-body.json', (s) => {
+      const op = (s as unknown as { paths: Record<string, Record<string, Record<string, unknown>>> }).paths['/monitors/{id}/trigger']!.post!;
+      op.requestBody = { content: { 'application/json': { schema: { $ref: '#/components/schemas/MonitorSchedule' } } } };
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/POST \/monitors\/\{id\}\/trigger request/);
+    expect(r.status).toBe(1);
+  });
+
+  test('the webhook payload is followed from the webhook operation', () => {
+    const live = writeSpec('webhook-ref.json', (s) => {
+      const hooks = (s as unknown as { webhooks: Record<string, { post: { requestBody: { content: Record<string, { schema: { $ref: string } }> } } }> }).webhooks;
+      hooks['monitor.run.completed']!.post.requestBody.content['application/json']!.schema.$ref = '#/components/schemas/MonitorEvent';
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/webhook payload/);
+    expect(r.status).toBe(1);
+  });
+
   test('a removed property exits 1 and names the place', () => {
     const live = writeSpec('removed.json', (s) => {
       delete s.components.schemas.PlaceUserLocation!.properties.city;

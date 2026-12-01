@@ -19,6 +19,17 @@ export type RequestOptions = {
   headers?: Record<string, string> | undefined;
 };
 
+export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+
+export type HttpRequestInit = {
+  /** Query parameters; undefined values are left out. */
+  query?: Record<string, string | number | boolean | undefined> | undefined;
+  /** JSON body; ignored for GET and DELETE. */
+  body?: unknown;
+  /** False for writes without an idempotency key: retried only on 429 or a pre-send connection error. */
+  idempotent?: boolean | undefined;
+};
+
 export type HttpCoreOptions = {
   apiKey: string;
   baseURL: string;
@@ -140,17 +151,29 @@ export class HttpCore {
   }
 
   async post<T>(path: string, body: unknown, req: RequestOptions = {}): Promise<T> {
-    const url = `${this.baseURL}${path.startsWith('/') ? '' : '/'}${path}`;
-    const payload = this.serialize(body);
+    return this.request<T>('POST', path, { body }, req);
+  }
+
+  async request<T>(method: HttpMethod, path: string, init: HttpRequestInit = {}, req: RequestOptions = {}): Promise<T> {
+    let url = `${this.baseURL}${path.startsWith('/') ? '' : '/'}${path}`;
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(init.query ?? {})) {
+      if (value !== undefined) query.append(key, String(value));
+    }
+    if ([...query.keys()].length > 0) url += `?${query.toString()}`;
+    // A POST without a body (Monitor trigger) sends none, like GET and DELETE.
+    const hasBody = (method === 'POST' || method === 'PATCH') && init.body !== undefined;
+    const payload = hasBody ? this.serialize(init.body) : undefined;
+    const idempotent = init.idempotent ?? true;
     if (req.timeout != null) assertValidTimeout(req.timeout);
-    const headers = this.buildHeaders(normalizeHeaders(req.headers));
+    const headers = this.buildHeaders(normalizeHeaders(req.headers), hasBody);
     const timeoutMs = req.timeout ?? this.timeoutMs;
     const callerSignal = req.signal;
 
     for (let attempt = 1; ; attempt++) {
       if (callerSignal?.aborted) throw abortError(callerSignal);
 
-      const result = await this.attemptOnce(url, headers, payload, timeoutMs, callerSignal);
+      const result = await this.attemptOnce(method, url, headers, payload, timeoutMs, callerSignal);
       let error: Error;
       let delay: number | null;
       if (result.kind === 'response') {
@@ -158,7 +181,9 @@ export class HttpCore {
         if (judged.ok) return judged.body as T;
         if (isRedirect(result.status)) throw redirectError(judged.error, result.headers);
         error = judged.error;
-        delay = this.nextDelay(attempt, isRetryableStatus(result.status), result.status, result.headers);
+        // A write may already have run on a 408 or 5xx; only a 429 says it was turned away.
+        const retryable = isRetryableStatus(result.status) && (idempotent || result.status === 429);
+        delay = this.nextDelay(attempt, retryable, result.status, result.headers);
       } else {
         error = result.error;
         delay = this.nextDelay(attempt, result.retryable, null, null);
@@ -185,12 +210,12 @@ export class HttpCore {
   }
 
   // Merged through Headers so names are case-insensitive; the API key is written last as a backstop.
-  private buildHeaders(perRequest: Headers): Record<string, string> {
+  private buildHeaders(perRequest: Headers, hasBody: boolean): Record<string, string> {
     const merged = new Headers({
-      'content-type': 'application/json',
       accept: 'application/json',
       'user-agent': `octen-js-sdk/${VERSION}`,
     });
+    if (hasBody) merged.set('content-type', 'application/json');
     for (const [k, v] of Object.entries(this.defaultHeaders)) merged.set(k, v);
     for (const [k, v] of perRequest) merged.set(k, v);
     merged.set('x-api-key', this.apiKey);
@@ -213,9 +238,10 @@ export class HttpCore {
 
   // One attempt: the timeout covers reading the body too, so its timer is cleared only after the body is read.
   private async attemptOnce(
+    method: HttpMethod,
     url: string,
     headers: Record<string, string>,
-    payload: string,
+    payload: string | undefined,
     timeoutMs: number,
     callerSignal: AbortSignal | undefined,
   ): Promise<AttemptResult> {
@@ -243,9 +269,9 @@ export class HttpCore {
       const res = await abortable(
         Promise.resolve(
           this.fetchImpl(url, {
-            method: 'POST',
+            method,
             headers,
-            body: payload,
+            ...(payload === undefined ? {} : { body: payload }),
             redirect: 'manual',
             signal: controller.signal,
           }),

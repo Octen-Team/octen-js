@@ -10,11 +10,15 @@ export type FlatScalar = {
   type: 'string' | 'integer' | 'number' | 'boolean';
   nullable: boolean;
   enum?: string[];
+  /** Response only: the members of a scalar type union such as ["string","number","boolean"], sorted. */
+  scalars?: string[];
 };
 export type FlatObject = { type: 'object'; nullable: boolean; properties: Record<string, FlatSchema>; required: string[] };
 export type FlatArray = { type: 'array'; nullable: boolean; items: FlatSchema };
 export type FlatUnion = { type: 'union'; nullable: boolean; tag: string; variants: Record<string, FlatObject> };
-export type FlatSchema = FlatScalar | FlatObject | FlatArray | FlatUnion;
+/** An object with typed `additionalProperties` and no `properties`: any key, values of one schema. */
+export type FlatMap = { type: 'map'; nullable: boolean; values: FlatSchema };
+export type FlatSchema = FlatScalar | FlatObject | FlatArray | FlatUnion | FlatMap;
 
 // New union structures must be registered explicitly so the comparison test cannot silently accept a new oneOf in the spec
 const RESPONSE_UNIONS = new Set(['BusinessEntity']);
@@ -26,6 +30,7 @@ const IGNORED = new Set([
   'description', 'example', 'examples', 'default', 'format', 'title', 'deprecated', 'externalDocs',
   'maxLength', 'minLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum',
   'maxItems', 'minItems', 'uniqueItems', 'pattern', 'multipleOf', 'readOnly', 'writeOnly',
+  'maxProperties', 'minProperties',
 ]);
 const SCALAR_TYPES = new Set(['string', 'integer', 'number', 'boolean']);
 const REF_PREFIX = '#/components/schemas/';
@@ -39,9 +44,11 @@ type Merged = {
   type?: string;
   nullable: boolean;
   enum?: unknown[];
+  scalars?: string[];
   properties?: Map<string, Def[]>;
   required: Set<string>;
   items?: Def[];
+  values?: Def[];
   union?: { name: string; node: Raw; stack: readonly string[] };
 };
 
@@ -77,6 +84,10 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     // A free-form response map (no properties) equals a bare `type: object`; responses keep extra keys anyway
     const freeFormMap = node[key] === true && node.properties === undefined;
     if (key === 'additionalProperties' && ctx.context === 'response' && freeFormMap) continue;
+    // A typed map: additionalProperties is a schema with a type, and there are no properties
+    const ap = node[key];
+    const typedMap = isRaw(ap) && (ap.type !== undefined || ap.$ref !== undefined) && node.properties === undefined;
+    if (key === 'additionalProperties' && typedMap) continue;
     if (UNION_KEYWORDS.has(key) && ctx.context === 'response' && viaRef !== undefined && RESPONSE_UNIONS.has(viaRef)) continue;
     fail(where, `unsupported keyword "${key}" in ${ctx.context} schema`);
   }
@@ -99,9 +110,18 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     if (Array.isArray(t)) {
       // OpenAPI 3.1 form ["string", "null"]
       const nonNull = t.filter((x) => x !== 'null');
-      if (nonNull.length !== 1 || nonNull.length === t.length) fail(where, `unsupported type ${JSON.stringify(t)}`);
-      own.nullable = true;
-      t = nonNull[0];
+      // Responses compare names and nullability only, so a value that may be one of several scalars
+      // (Monitor field changes: string, number or boolean) is compared as a scalar.
+      const scalarUnion = ctx.context === 'response' && nonNull.length > 1 && nonNull.every((x) => SCALAR_TYPES.has(x as string));
+      if (scalarUnion) {
+        own.nullable = nonNull.length !== t.length;
+        own.scalars = [...(nonNull as string[])].sort();
+        t = 'string';
+      } else {
+        if (nonNull.length !== 1 || nonNull.length === t.length) fail(where, `unsupported type ${JSON.stringify(t)}`);
+        own.nullable = true;
+        t = nonNull[0];
+      }
     }
     if (typeof t !== 'string') fail(where, `unsupported type ${JSON.stringify(t)}`);
     own.type = t;
@@ -121,6 +141,7 @@ function merge(ctx: Ctx, node: unknown, where: string, stack: readonly string[],
     own.required = new Set(node.required as string[]);
   }
   if (node.items !== undefined) own.items = [{ node: node.items, stack }];
+  if (isRaw(node.additionalProperties)) own.values = [{ node: node.additionalProperties, stack }];
   if (node.oneOf !== undefined) own.union = { name: viaRef as string, node, stack };
   parts.push(own);
 
@@ -138,6 +159,7 @@ function combine(a: Merged, b: Merged, where: string): Merged {
   }
   if (a.type && b.type && a.type !== b.type) fail(where, `conflicting types "${a.type}" and "${b.type}"`);
   if (a.enum && b.enum && !sameJSON(a.enum, b.enum)) fail(where, 'conflicting enums');
+  if (a.scalars && b.scalars && !sameJSON(a.scalars, b.scalars)) fail(where, 'conflicting scalar type unions');
   const out: Merged = {
     nullable: a.nullable || b.nullable,
     required: new Set([...a.required, ...b.required]),
@@ -146,7 +168,10 @@ function combine(a: Merged, b: Merged, where: string): Merged {
   if (type !== undefined) out.type = type;
   const en = a.enum ?? b.enum;
   if (en !== undefined) out.enum = en;
+  const scalars = a.scalars ?? b.scalars;
+  if (scalars !== undefined) out.scalars = scalars;
   if (a.items || b.items) out.items = [...(a.items ?? []), ...(b.items ?? [])];
+  if (a.values || b.values) out.values = [...(a.values ?? []), ...(b.values ?? [])];
   if (a.properties || b.properties) {
     const props = new Map<string, Def[]>();
     for (const src of [a.properties, b.properties]) {
@@ -170,6 +195,10 @@ function build(ctx: Ctx, m: Merged, where: string): FlatSchema {
   const type = m.type ?? (m.properties ? 'object' : undefined);
   if (type === undefined) fail(where, 'missing "type"');
 
+  if (type === 'object' && m.values) {
+    if (m.properties || m.items || m.enum) fail(where, 'map with "properties", "items" or "enum"');
+    return { type: 'map', nullable: m.nullable, values: buildOne(ctx, m.values, `${where}{*}`) };
+  }
   if (type === 'object') {
     if (m.items || m.enum) fail(where, 'object with "items" or "enum"');
     if (!m.properties && ctx.context === 'request') fail(where, 'request object without "properties" (free-form)');
@@ -189,6 +218,7 @@ function build(ctx: Ctx, m: Merged, where: string): FlatSchema {
   if (m.items) fail(where, `"${type}" with "items"`);
   if (!SCALAR_TYPES.has(type)) fail(where, `unsupported type "${type}"`);
   const out: FlatScalar = { type: type as FlatScalar['type'], nullable: m.nullable };
+  if (m.scalars) out.scalars = [...m.scalars];
   if (m.enum) {
     if (type !== 'string' || !m.enum.every((e) => typeof e === 'string')) fail(where, 'only string enums are supported');
     out.enum = [...(m.enum as string[])];

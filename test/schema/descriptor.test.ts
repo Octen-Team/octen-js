@@ -202,3 +202,26 @@ describe('Infer', () => {
     expect(narrow({ type: 'person', title: 'cto' })).toBe('cto');
   });
 });
+
+describe('map descriptors', () => {
+  const Desc = {
+    t: 'object',
+    fields: {
+      metadata: { t: 'map', values: { t: 'string' }, nullable: true },
+      changed: { t: 'map', values: { t: 'object', fields: { previous: { t: 'string' } } } },
+    },
+  } as const satisfies ObjectDesc;
+
+  test('any key is accepted, and values are checked against the value descriptor', () => {
+    expect(() => checkUnknownFields(Desc, { metadata: { team: 'a', 'any-key': 'b' } })).not.toThrow();
+    expect(() => checkUnknownFields(Desc, { metadata: null })).not.toThrow();
+    expect(() => checkUnknownFields(Desc, { changed: { price: { previous: '1', bogus: 1 } } })).toThrow(
+      'Unknown field "changed.price.bogus".',
+    );
+  });
+
+  test('Infer gives a record of the value type', () => {
+    type T = Infer<typeof Desc>;
+    expectTypeOf<NonNullable<T['metadata']>>().toEqualTypeOf<Readonly<Record<string, string>>>();
+  });
+});

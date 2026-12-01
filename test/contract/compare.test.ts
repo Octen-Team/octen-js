@@ -227,6 +227,13 @@ describe('known_diffs.json', () => {
       'BroadSearchResponse.msg',
       'ExtractResponse.data.results[].category',
       'ExtractResponse.data.results[].page_structure',
+      'MonitorUpdateRequest.topic.exclude_domains',
+      'MonitorUpdateRequest.topic.full_content',
+      'MonitorUpdateRequest.topic.highlight',
+      'MonitorUpdateRequest.topic.include_domains',
+      'MonitorUpdateRequest.topic.include_images',
+      'MonitorUpdateRequest.topic.output_schema',
+      'MonitorUpdateRequest.webhook.url#required',
       'PlaceSearchRequest.places.max_reviews',
     ]);
     for (const d of diffs) expect(d.reason.trim()).not.toBe('');
@@ -240,3 +247,56 @@ describe('known_diffs.json', () => {
     expect(() => parseKnownDiffs({})).toThrow(/array/);
   });
 });
+
+describe('maps', () => {
+  const specMap = (values: unknown): OpenAPI => ({
+    components: { schemas: { R: { type: 'object', properties: { m: { type: 'object', additionalProperties: values } } } } },
+  });
+
+  test('a map descriptor matches a spec map with the same value type', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'string' } } } } as const satisfies ObjectDesc;
+    expect(compareRequest(desc, flattenSchema(specMap({ type: 'string' }), '#/components/schemas/R'), [], 'R')).toEqual([]);
+  });
+
+  test('a value type mismatch is reported', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'integer' } } } } as const satisfies ObjectDesc;
+    expect(compareRequest(desc, flattenSchema(specMap({ type: 'string' }), '#/components/schemas/R'), [], 'R')).toEqual([
+      'R.m{*}: type mismatch (sdk integer, spec string)',
+    ]);
+  });
+
+  test('a map against a plain object is a type mismatch', () => {
+    const desc = { t: 'object', fields: { m: { t: 'map', values: { t: 'string' } } } } as const satisfies ObjectDesc;
+    const spec: OpenAPI = {
+      components: { schemas: { R: { type: 'object', properties: { m: { type: 'object', properties: { a: { type: 'string' } } } } } } },
+    };
+    expect(compareRequest(desc, flattenSchema(spec, '#/components/schemas/R'), [], 'R')).toEqual([
+      'R.m: type mismatch (sdk map, spec object)',
+    ]);
+  });
+});
+
+describe('required known diffs', () => {
+  const spec: OpenAPI = {
+    components: { schemas: { R: { type: 'object', properties: { w: { type: 'object', required: ['url'], properties: { url: { type: 'string' } } } } } } },
+  };
+  const optional = { t: 'object', fields: { w: { t: 'object', fields: { url: { t: 'string' } } } } } as const satisfies ObjectDesc;
+
+  test('an SDK-optional field the spec requires is reported unless listed with #required', () => {
+    const flat = flattenSchema(spec, '#/components/schemas/R');
+    expect(compareRequest(optional, flat, [], 'R')).toEqual(['R.w.url: required mismatch (sdk false, spec true)']);
+    expect(compareRequest(optional, flat, [{ path: 'R.w.url#required', reason: 'r' }], 'R')).toEqual([]);
+  });
+
+  test('the reverse (SDK requires what the spec does not) is always reported', () => {
+    const specOptional: OpenAPI = {
+      components: { schemas: { R: { type: 'object', properties: { w: { type: 'object', properties: { url: { type: 'string' } } } } } } },
+    };
+    const required = { t: 'object', fields: { w: { t: 'object', fields: { url: { t: 'string', required: true } } } } } as const satisfies ObjectDesc;
+    const flat = flattenSchema(specOptional, '#/components/schemas/R');
+    expect(compareRequest(required, flat, [{ path: 'R.w.url#required', reason: 'r' }], 'R')).toContain(
+      'R.w.url: required mismatch (sdk true, spec false)',
+    );
+  });
+});
+
