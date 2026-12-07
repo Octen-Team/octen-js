@@ -39,9 +39,9 @@ describe('octenPlaceSearch', () => {
 
   it('replaces the places object as a whole when the developer sets it', async () => {
     const { fakeFetch, calls } = recordingFetch(() => jsonResponse(placeFixture));
-    const t = octenPlaceSearch({ client: clientFor(fakeFetch), defaults: { places: { count: 2, max_reviews: 1 } } });
+    const t = octenPlaceSearch({ client: clientFor(fakeFetch), defaults: { places: { count: 2 } } });
     await run(t, { query: 'q' });
-    expect(calls[0]?.body).toEqual({ query: 'q', places: { count: 2, max_reviews: 1 } });
+    expect(calls[0]?.body).toEqual({ query: 'q', places: { count: 2 } });
   });
 
   it('keeps the 12 place fields and drops the rest, with strings exactly as recorded', async () => {
@@ -238,10 +238,11 @@ describe('octenPlaceSearch', () => {
     const out = (await run(octenPlaceSearch({ client: clientFor(fakeFetch) }), { query: 'q' })) as Out;
     expect(out.places).toEqual([{ name: 'A' }]);
   });
-  // Backs the README claim: the tool default has count: 5, so a body without count proves a whole replace.
+  // Backs the README's top-level merge rule: count is the only places option and the tool default is
+  // count: 5, so an empty object sent as is proves a whole replace.
   it('replaces the places default whole when the developer object omits count', async () => {
     const { fakeFetch, calls } = recordingFetch(() => jsonResponse(placeFixture));
-    await run(octenPlaceSearch({ client: clientFor(fakeFetch), defaults: { places: { max_reviews: 2 } } }), { query: 'q' });
-    expect((calls[0]?.body as { places?: unknown }).places).toEqual({ max_reviews: 2 });
+    await run(octenPlaceSearch({ client: clientFor(fakeFetch), defaults: { places: {} } }), { query: 'q' });
+    expect((calls[0]?.body as { places?: unknown }).places).toEqual({});
   });
 });

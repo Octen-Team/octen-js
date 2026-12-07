@@ -257,14 +257,11 @@ The factory builds one client and every call of that tool reuses it.
 **Merging happens at the top level only.** A nested object you pass replaces the tool's own object entirely; the two are not combined key by key:
 
 ```ts
-import { octenBroadSearch, octenPlaceSearch, octenWebSearch } from '@octen.ai/ai-sdk-tools';
+import { octenBroadSearch, octenWebSearch } from '@octen.ai/ai-sdk-tools';
 
 // The tool's default is highlight: { enable: true, max_tokens: 300 }.
 // Your object replaces it entirely, so the request carries only the fields you set here.
 const longerHighlights = octenWebSearch({ defaults: { highlight: { enable: true, max_tokens: 600 } } });
-
-// The tool's default is places: { count: 5 }. Your object replaces it entirely, so the request carries no count.
-const withReviews = octenPlaceSearch({ defaults: { places: { max_reviews: 2 } } });
 
 // Broad Search takes its highlight option under search_options, which is replaced as a whole too.
 const broad = octenBroadSearch({
@@ -424,7 +421,7 @@ Keep in mind that each tool call the model makes is a separate Octen request, an
 |---|---|
 | `ai` | `^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0` |
 | `zod` | `^3.25.76 \|\| ^4.1.8` |
-| `@octen.ai/sdk` | `^0.3.0 \|\| ^0.4.0 \|\| ^0.5.0`, a dependency installed with the tools; 0.3.0 is the first release with Extract (Image Search and Design Search came in 0.2.0) |
+| `@octen.ai/sdk` | `^0.3.0 \|\| ^0.4.0 \|\| ^0.5.0 \|\| ^0.6.0`, a dependency installed with the tools; 0.3.0 is the first release with Extract (Image Search and Design Search came in 0.2.0) |
 | Node | 20 or newer for the ESM build; 20.19+ or 22.12+ to load it with `require()` together with `ai` 7 |
 
 `ai` 7 is published as ESM only, so loading this package through `require()` (CommonJS) together with `ai` 7 needs Node 20.19 or later, or Node 22.12 or later: older Node versions cannot `require()` an ES module and fail with `ERR_REQUIRE_ESM`. Measured on 2026-11-18 with `@octen.ai/ai-sdk-tools` 0.1.0 and `ai` 7.0.176: Node 20.18.3 and 22.11.0 fail, Node 20.19.0 and 22.12.0 work. The ESM build works on Node 20 and later.
