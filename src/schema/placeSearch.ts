@@ -17,8 +17,6 @@ export const PlaceSearchRequestDesc = {
       t: 'object',
       fields: {
         count: { t: 'integer' },
-        // Supported by the server and external docs (0–5, default 0); missing from the public OpenAPI (known_diffs.json)
-        max_reviews: { t: 'integer' },
       },
     },
     web_search: {

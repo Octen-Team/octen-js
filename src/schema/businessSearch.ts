@@ -29,6 +29,14 @@ export const BusinessSearchRequestDesc = {
         max_news: { t: 'integer' },
       },
     },
+    records: {
+      t: 'object',
+      fields: {
+        enable: { t: 'boolean' },
+        count: { t: 'integer' },
+        sources: { t: 'array', items: { t: 'string', enum: ['edgar'] } },
+      },
+    },
   },
 } as const satisfies ObjectDesc;
 
@@ -155,6 +163,33 @@ const businessEntity = {
   variants: { company: companyEntity, person: personEntity },
 } as const satisfies UnionDesc;
 
+// BusinessRecord: a passage from an SEC filing
+const businessRecord = {
+  t: 'object',
+  fields: {
+    source: { t: 'string' },
+    title: { t: 'string' },
+    url: { t: 'string' },
+    highlight: { t: 'string' },
+    full_content: { t: 'string' },
+    time_published: { t: 'string' },
+    entities: {
+      t: 'array',
+      items: {
+        t: 'object',
+        fields: {
+          type: { t: 'string' },
+          role: { t: 'string' },
+          name: { t: 'string' },
+          identifiers: { t: 'object', fields: { sec_cik: { t: 'string' }, stock_ticker: { t: 'string' } } },
+        },
+      },
+    },
+    // Fields vary by form type and passage
+    facts: { t: 'object', fields: {} },
+  },
+} as const satisfies ObjectDesc;
+
 export const BusinessSearchResponseDesc = {
   t: 'object',
   fields: {
@@ -167,6 +202,7 @@ export const BusinessSearchResponseDesc = {
         query: { t: 'string' },
         results: webResults,
         entities: { t: 'array', items: businessEntity },
+        records: { t: 'array', items: businessRecord },
       },
     },
     meta: {

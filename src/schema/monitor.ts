@@ -81,8 +81,11 @@ export const MonitorCreateRequestDesc = {
 export const MonitorUpdateRequestDesc = {
   t: 'object',
   fields: {
+    // Can't be changed: the current type is a no-op, a different one returns 400100
+    type: { t: 'string' },
     status: { t: 'string', enum: ['active', 'paused'] },
-    name: { t: 'string' },
+    // null or '' regenerates the name from the updated settings
+    name: { t: 'string', nullable: true },
     condition: { t: 'string', nullable: true },
     topic: {
       t: 'object',
@@ -275,6 +278,7 @@ export const MonitorListResponseDesc = {
             condition: { t: 'string', nullable: true },
             query: { t: 'string' },
             urls: { t: 'array', items: { t: 'string' } },
+            pause_reason: { t: 'string' },
             last_run: {
               t: 'object',
               fields: {
@@ -604,6 +608,7 @@ export const MonitorRunResponseDesc = {
               t: 'object',
               fields: {
                 satisfied: { t: 'boolean' },
+                unknown: { t: 'string' },
               },
             },
             fields: {
@@ -617,8 +622,8 @@ export const MonitorRunResponseDesc = {
               values: {
                 t: 'object',
                 fields: {
-                  previous: { t: 'string' },
-                  current: { t: 'string' },
+                  previous: { t: 'string', nullable: true },
+                  current: { t: 'string', nullable: true },
                   changed: { t: 'boolean' },
                   delta: { t: 'number' },
                   pct: { t: 'number' },
@@ -682,8 +687,8 @@ export const MonitorEventListResponseDesc = {
               values: {
                 t: 'object',
                 fields: {
-                  previous: { t: 'string' },
-                  current: { t: 'string' },
+                  previous: { t: 'string', nullable: true },
+                  current: { t: 'string', nullable: true },
                   changed: { t: 'boolean' },
                   delta: { t: 'number' },
                   pct: { t: 'number' },
@@ -747,8 +752,8 @@ export const MonitorWebhookPayloadDesc = {
           values: {
             t: 'object',
             fields: {
-              previous: { t: 'string' },
-              current: { t: 'string' },
+              previous: { t: 'string', nullable: true },
+              current: { t: 'string', nullable: true },
               changed: { t: 'boolean' },
               delta: { t: 'number' },
               pct: { t: 'number' },
@@ -818,7 +823,10 @@ export type MonitorListParams = {
 export type MonitorListRunsParams = {
   status?: 'queued' | 'processing' | 'completed' | 'skipped' | 'failed' | undefined;
   order_by?: 'time_desc' | 'time_asc' | undefined;
-  only_changes?: boolean | undefined;
+  /** Only runs with changes (`items_changed` greater than 0). */
+  only_changed?: boolean | undefined;
+  /** Only runs that met the notify condition and generated events (`items_notified` greater than 0). */
+  only_notified?: boolean | undefined;
   /** 1-100. */
   limit?: number | undefined;
   cursor?: string | undefined;

@@ -23,7 +23,7 @@ import { prepareCheckedBody } from './request';
 
 // Limits from the public OpenAPI spec (MonitorCreateRequest / MonitorUpdateRequest).
 const MAX_URL_BYTES = 2048;
-const NON_NULLABLE = ['status', 'name', 'topic', 'page', 'schedule'] as const;
+const NON_NULLABLE = ['status', 'topic', 'page', 'schedule'] as const;
 const utf8 = new TextEncoder();
 
 function fail(field: string, message: string): never {
@@ -104,8 +104,9 @@ function checkEmail(value: unknown): void {
   if (!Array.isArray(to) || to.length < 1 || to.length > 5) fail('email.to', 'email.to must have 1 to 5 addresses.');
 }
 
-function checkCommon(params: Record<string, unknown>): void {
-  if (params.name !== undefined) checkString('name', params.name, 256);
+// PATCH accepts a null name (regenerate it); POST does not.
+function checkCommon(params: Record<string, unknown>, nullableName = false): void {
+  if (params.name !== undefined && !(nullableName && params.name === null)) checkString('name', params.name, 256);
   if (params.condition !== undefined && params.condition !== null) checkString('condition', params.condition, 1000);
   checkEmail(params.email);
   checkMetadata(params.metadata);
@@ -164,7 +165,7 @@ function assertUpdate(params: unknown): void {
   }
   const webhook = params.webhook;
   if (isPlainObject(webhook) && webhook.url !== undefined) checkUrl('webhook.url', webhook.url, true);
-  checkCommon(params);
+  checkCommon(params, true);
 }
 
 function pathId(field: string, value: unknown): string {
@@ -228,8 +229,9 @@ export class MonitorsResource {
 
   /**
    * Updates a monitor; only the fields you pass are sent. `null` removes `condition`, `webhook`, `email` or
-   * `metadata`, and resets a `topic` sub-field to its default. `status: 'paused'` pauses, `'active'` resumes.
-   * `webhook: { rotate_secret: true }` returns a new signing secret.
+   * `metadata`, and resets a `topic` sub-field to its default. `name: null` or `''` regenerates the name.
+   * `status: 'paused'` pauses, `'active'` resumes. `webhook: { rotate_secret: true }` returns a new signing secret.
+   * `type` can't be changed: the current type has no effect, a different one fails with code 400100.
    */
   async update(monitorId: string, params: MonitorUpdateParams, options?: RequestOptions): Promise<MonitorUpdateResponse> {
     const path = `/monitors/${pathId('monitorId', monitorId)}`;
@@ -251,7 +253,7 @@ export class MonitorsResource {
   /** Lists a monitor's runs, including runs that found no changes. */
   async listRuns(monitorId: string, params?: MonitorListRunsParams, options?: RequestOptions): Promise<MonitorRunListResponse> {
     const path = `/monitors/${pathId('monitorId', monitorId)}/runs`;
-    const q = query(params, ['status', 'order_by', 'only_changes', 'limit', 'cursor']);
+    const q = query(params, ['status', 'order_by', 'only_changed', 'only_notified', 'limit', 'cursor']);
     checkInteger('limit', q.limit, 1, 100);
     return this.http.request('GET', path, { query: q }, options);
   }

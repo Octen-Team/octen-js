@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import Octen, { OctenAPIError, OctenBadRequestError, OctenValidationError } from '../../src/index';
 
 // Live parameter matrix and negative cases. Hits production https://api.octen.ai and is billed: runs only with OCTEN_LIVE=1 and OCTEN_API_KEY, otherwise the whole group is skipped.
-// Value-range sources: testdata/openapi.json (public OpenAPI snapshot); place max_reviews: testdata/known_diffs.json.
+// Value-range sources: testdata/openapi.json (public OpenAPI snapshot).
 // Principle: negative cases assert a specific structured 4xx error class, never 5xx; if results differ from expectation, let the test fail and record a finding rather than loosen the assertion.
 const apiKey = process.env.OCTEN_API_KEY ?? '';
 const enabled = process.env.OCTEN_LIVE === '1' && apiKey !== '';
@@ -228,14 +228,14 @@ describe.skipIf(!enabled)('live matrix: success cases (billed, minimal counts)',
   });
 
   describe('placeSearch', () => {
-    it('coordinates + radius + places.count + places.max_reviews -> places within the radius', async () => {
-      const res = await succeed('placeSearch coordinates radius count max_reviews', () =>
+    it('coordinates + radius + places.count -> places within the radius', async () => {
+      const res = await succeed('placeSearch coordinates radius count', () =>
         client().placeSearch.search({
           query: 'coffee shop',
           latitude: 47.6062,
           longitude: -122.3321,
           radius: 2000,
-          places: { count: 1, max_reviews: 1 },
+          places: { count: 1 },
           web_search: { enable: false },
         }),
       );

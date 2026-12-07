@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.6.0
+
+Request and response types now follow the public API reference (OpenAPI snapshot of 2026-12-07).
+
+### Breaking
+
+- `placeSearch.search`: `places.max_reviews` is removed; it is not part of the public API reference. Passing it fails type checking, and in JavaScript raises `OctenValidationError` (`Unknown field "places.max_reviews"`). Use `places.count` to control how many places are returned.
+- `monitors.listRuns`: `only_changes` is removed and replaced by `only_changed` (runs with changes, `items_changed` greater than 0) and `only_notified` (runs that met the notify condition and generated events, `items_notified` greater than 0). Passing `only_changes` raises `OctenValidationError`. Until 2026-12-03 the server filtered `only_changes` the way `only_notified` does; since then it treats it as `only_changed`.
+- Monitor field changes (`changed{*}.previous` and `.current` on run items, events and webhook payloads) are typed `string | null`: `previous` is `null` on the first run and `current` is `null` when the value couldn't be extracted.
+
+### Added
+
+- `search.businessSearch`: request option `records` (`enable`, default `true`; `count`, 1 to 20, default 5; `sources`, `'edgar'`) and response field `data.records`, passages from SEC filings with `source`, `title`, `url`, `highlight`, `full_content`, `time_published`, `entities` (`type`, `role`, `name`, `identifiers.sec_cik`, `identifiers.stock_ticker`) and `facts`. Records are on by default, so they were already in responses; they are now typed.
+- `monitors.update`: `name` accepts `null` (or `''`) to regenerate the name from the updated settings; it is no longer rejected locally.
+- `monitors.update`: `type`, which can't be changed. Sending the current type has no effect; a different type fails with code `400100`.
+- `monitors.list`: `pause_reason` on each listed monitor.
+- `monitors.getRun`: `rule.unknown` on run items, the reason a condition couldn't be evaluated.
+
 ## 0.5.0
 
 - New: `monitors`, the Monitor API, with all nine endpoints: `create` (`POST /monitors`), `list` (`GET /monitors`), `get`, `update` (`PATCH`), `delete`, `trigger` (`POST /monitors/{id}/trigger`), `listRuns`, `getRun` and `listEvents`. Request and response types are checked against the public OpenAPI spec; seven differences where the server accepts more than the schema says are recorded in `testdata/known_diffs.json`.

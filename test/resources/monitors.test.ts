@@ -71,10 +71,26 @@ describe('M: request shapes', () => {
 
   it('M7 listRuns', async () => {
     const { monitors, calls } = setup(sample('list_runs'));
-    await monitors.listRuns('mon_1', { status: 'completed', order_by: 'time_asc', only_changes: true, limit: 10, cursor: 'c' });
+    await monitors.listRuns('mon_1', {
+      status: 'completed',
+      order_by: 'time_asc',
+      only_changed: true,
+      only_notified: false,
+      limit: 10,
+      cursor: 'c',
+    });
     expect(calls[0]?.url).toBe(
-      `${BASE}/monitors/mon_1/runs?status=completed&order_by=time_asc&only_changes=true&limit=10&cursor=c`,
+      `${BASE}/monitors/mon_1/runs?status=completed&order_by=time_asc&only_changed=true&only_notified=false&limit=10&cursor=c`,
     );
+  });
+
+  // Removed in 0.6.0: the API reference replaced it with only_changed and only_notified
+  it('M7 listRuns rejects only_changes', async () => {
+    const { monitors, fetchImpl } = setup();
+    const err = await monitors.listRuns('mon_1', { only_changes: true } as never).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OctenValidationError);
+    expect((err as OctenValidationError).field).toBe('only_changes');
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it('M8 getRun', async () => {
@@ -112,6 +128,9 @@ describe('T: PATCH tri-state', () => {
     ['T5', { metadata: null }, { metadata: null }],
     ['T6', { topic: { include_domains: null } }, { topic: { include_domains: null } }],
     ['T7', { webhook: { rotate_secret: true } }, { webhook: { rotate_secret: true } }],
+    ['name null regenerates', { name: null }, { name: null }],
+    ['name empty regenerates', { name: '' }, { name: '' }],
+    ['type is sent as given', { type: 'topic' }, { type: 'topic' }],
     ['undefined is left out', { name: 'x', condition: undefined }, { name: 'x' }],
   ] as const)('%s', async (_id, params, body) => {
     const { monitors, calls } = setup();
@@ -144,6 +163,7 @@ describe('V: local validation', () => {
     ['V7-name', { type: 'page', page: { urls: ['https://a.com'], output_schema: [{ field_name: 'f'.repeat(65), field_type: 'string' }] } }, 'page.output_schema[0].field_name'],
     ['V7-type', { type: 'page', page: { urls: ['https://a.com'], output_schema: [{ field_name: 'f', field_type: 'date' }] } }, 'page.output_schema[0].field_type'],
     ['V8', { type: 'topic', topic, name: 'n'.repeat(257) }, 'name'],
+    ['V8-null-on-create', { type: 'topic', topic, name: null }, 'name'],
     ['V9', { type: 'topic', topic, condition: 'c'.repeat(1001) }, 'condition'],
     ['V10-pairs', { type: 'topic', topic, metadata: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, 'v'])) }, 'metadata'],
     ['V10-key', { type: 'topic', topic, metadata: { ['k'.repeat(17)]: 'v' } }, 'metadata'],
@@ -173,7 +193,7 @@ describe('V: local validation', () => {
     ['V15-10001', (m: MonitorsResource) => m.list({ page_no: 10001 }), 'page_no'],
     ['V16', (m: MonitorsResource) => m.update('mon_1', { webhook: { url: 'http://a.com/h' } }), 'webhook.url'],
     ['non-null status', (m: MonitorsResource) => m.update('mon_1', { status: null } as never), 'status'],
-    ['non-null name', (m: MonitorsResource) => m.update('mon_1', { name: null } as never), 'name'],
+    ['update name too long', (m: MonitorsResource) => m.update('mon_1', { name: 'n'.repeat(257) }), 'name'],
     ['non-null topic', (m: MonitorsResource) => m.update('mon_1', { topic: null } as never), 'topic'],
     ['non-null page', (m: MonitorsResource) => m.update('mon_1', { page: null } as never), 'page'],
     ['non-null schedule', (m: MonitorsResource) => m.update('mon_1', { schedule: null } as never), 'schedule'],
@@ -252,6 +272,9 @@ export function typeLevelChecks(m: MonitorsResource) {
   void m.create({ type: 'page', topic: { query: 'q' } });
   void m.create({ type: 'topic', topic: { query: 'q' }, schedule: { interval: '1d' } });
   void m.create({ type: 'page', page: { urls: ['https://example.com/'] } });
+  void m.update('mon_1', { type: 'page', name: null });
+  // @ts-expect-error renamed to only_changed / only_notified
+  void m.listRuns('mon_1', { only_changes: true });
 }
 
 // A create or update response that is not a usable success still holds the new signing secret;
