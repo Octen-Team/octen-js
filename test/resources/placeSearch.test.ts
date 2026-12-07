@@ -8,7 +8,7 @@ describe('PlaceSearchResource.search', () => {
     const { core, calls } = makeFetch();
     await new PlaceSearchResource(core).search({
       query: ' coffee ',
-      places: { count: 5, max_reviews: 2 },
+      places: { count: 5 },
       user_location: { type: 'approximate', city: 'Seattle', region: undefined },
       latitude: 47.6,
       longitude: -122.3,
@@ -19,7 +19,7 @@ describe('PlaceSearchResource.search', () => {
         url: `${BASE}/place-search`,
         body: {
           query: ' coffee ',
-          places: { count: 5, max_reviews: 2 },
+          places: { count: 5 },
           user_location: { type: 'approximate', city: 'Seattle' },
           latitude: 47.6,
           longitude: -122.3,
@@ -40,6 +40,8 @@ describe('PlaceSearchResource.search', () => {
   test.each([
     [{ country: 'US' }, 'country'],
     [{ places: { count: 1, bogus: 1 } }, 'places.bogus'],
+    // Removed in 0.6.0: not in the public API reference
+    [{ places: { count: 1, max_reviews: 2 } }, 'places.max_reviews'],
     [{ web_search: { enable: true, highlight: { num_highlights: 1 } } }, 'web_search.highlight.num_highlights'],
   ])('rejects unknown field %j', async (extra, field) => {
     const { core, fetchImpl } = makeFetch();

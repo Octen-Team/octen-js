@@ -106,9 +106,6 @@ export async function topLevelMerge(): Promise<void> {
   // Your object replaces it entirely, so the request carries only the fields you set here.
   const longerHighlights = octenWebSearch({ defaults: { highlight: { enable: true, max_tokens: 600 } } });
 
-  // The tool's default is places: { count: 5 }. Your object replaces it entirely, so the request carries no count.
-  const withReviews = octenPlaceSearch({ defaults: { places: { max_reviews: 2 } } });
-
   // Broad Search takes its highlight option under search_options, which is replaced as a whole too.
   const broad = octenBroadSearch({
     defaults: { search_options: { count: 3, highlight: { enable: true, max_tokens: 300 } } },

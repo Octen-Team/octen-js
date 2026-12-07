@@ -90,12 +90,14 @@ const news = await client.search.newsSearch({
 });
 console.log(news.data?.subjects?.map((s) => s.name));
 
-// Business Search: POST /business-search (company and person entity cards)
+// Business Search: POST /business-search (company and person entity cards, and records from SEC filings)
 const biz = await client.search.businessSearch({
   query: 'Example Semiconductor quarterly results',
   count: 5,
   entities: { enable: true, count: 2, max_activities: 5, max_news: 5 },
+  records: { enable: true, count: 3, sources: ['edgar'] }, // records are on by default (5 per call)
 });
+for (const r of biz.data?.records ?? []) console.log(r.title, r.url, r.facts?.form);
 for (const entity of biz.data?.entities ?? []) {
   switch (entity.type) {
     case 'company':
@@ -200,7 +202,7 @@ const vl = await client.vlEmbedding.create({
 console.log(vl.data?.results?.[0]?.type, vl.data?.results?.[0]?.embedding?.length); // 'fusion'
 ```
 
-`searchPremier` takes the same body as `search` (there is no `topic`) and returns the same response shape. `result_type` works the same on `search`, `searchPremier` and, inside `search_options`, on `broadSearch`; `'standard'` returns results as your parameters specify, while with `'dynamic'` only relevant results come back, so `count` is a maximum (fewer, possibly none, can come back) and `highlight.max_tokens` is a cap that Octen may adjust per result. Video Search is an invite-only beta: contact Octen to request access. In Design Search, `images` options apply to the image results and `web_search` options to the web results only; turn off what you do not need with `images: { design_facts: false, snippet: { enable: false } }`, `images: { enable: false }` or `web_search: { enable: false }`. `design_facts` and `group.master` are free-form objects whose keys vary by image.
+`searchPremier` takes the same body as `search` and returns the same response shape. `result_type` works the same on `search`, `searchPremier` and, inside `search_options`, on `broadSearch`; `'standard'` returns results as your parameters specify, while with `'dynamic'` only relevant results come back, so `count` is a maximum (fewer, possibly none, can come back) and `highlight.max_tokens` is a cap that Octen may adjust per result. Video Search is an invite-only beta: contact Octen to request access. In Design Search, `images` options apply to the image results and `web_search` options to the web results only; turn off what you do not need with `images: { design_facts: false, snippet: { enable: false } }`, `images: { enable: false }` or `web_search: { enable: false }`. `design_facts` and `group.master` are free-form objects whose keys vary by image.
 
 Extract notes: each URL gets its own result with a `status`, so a call can succeed while some URLs fail (`status: 'failed'` with an `error_message`); failed URLs are not billed. Match results to your input by `url` rather than by position. With `query`, each result carries `highlights` instead of `full_content`. `mode` is `standard` (the default), `advanced` (slower, more expensive, for pages that are hard to reach) or `auto` (picks one per URL); each result's `resolved_mode` is the mode that URL is billed at, and `meta.usage.successful_by_mode` counts them. The body's `timeout` (1 to 60 s, default 30) bounds each URL on the server; it is not the SDK's HTTP timeout, which Extract derives from it (see [Request options](#request-options)). `page_structure` and `category` can be `null` when the server cannot determine them.
 
@@ -245,7 +247,9 @@ A page monitor takes `page: { urls: [...], output_schema: [...] }` instead of `t
 
 Every method also takes request options as its last argument. List methods return `data.next_cursor`; pass it as `cursor` for the next page.
 
-**`update` sends only what you pass.** A key left out or `undefined` leaves the field unchanged; `null` removes `condition`, `webhook`, `email` or `metadata`, and resets a `topic` sub-field to its default, for example `topic: { include_domains: null }`. `status`, `name`, `topic`, `page` and `schedule` can't be `null`. `webhook: { rotate_secret: true }` rotates the signing secret without changing the URL, and a replacement `schedule` needs `interval` or `cron`.
+**`update` sends only what you pass.** A key left out or `undefined` leaves the field unchanged; `null` removes `condition`, `webhook`, `email` or `metadata`, and resets a `topic` sub-field to its default, for example `topic: { include_domains: null }`. `name: null` or `name: ''` regenerates the name from the updated settings. `status`, `topic`, `page` and `schedule` can't be `null`. `webhook: { rotate_secret: true }` rotates the signing secret without changing the URL, and a replacement `schedule` needs `interval` or `cron`. `type` can't be changed: sending the current type has no effect, and a different type fails with code `400100`.
+
+**`listRuns` filters.** `only_changed: true` returns only runs with changes (`items_changed` greater than 0); `only_notified: true` returns only runs that met the notify condition and generated events (`items_notified` greater than 0).
 
 **Writes are not retried after they may have been sent.** `create`, `update`, `delete` and `trigger` are retried only on HTTP 429 or a network error before the request was sent: the API has no idempotency key, so a retried `create` could leave two monitors. After a timeout or a 5xx on one of them, check with `get` or `list` before trying again.
 

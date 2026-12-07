@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+### Breaking
+
+- The dependency range for `@octen.ai/sdk` now also accepts 0.6.x (`^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0`). `@octen.ai/sdk` 0.6.0 removes `places.max_reviews` because it is not part of the public API reference, so with SDK 0.6.x a `defaults` or tool input that sets it no longer type-checks and is rejected before sending. Remove it before upgrading; `places.count` is the place option to use. This is a minor release, not a patch, so `^0.3.x` installs do not pick up SDK 0.6.x on their own.
+
+### Changed
+
+- No tool change otherwise: the tools use the same SDK methods and send the same requests as before. The README example that set `places.max_reviews` is removed.
+
 ## 0.3.3
 
 - No tool or API change: the dependency range for `@octen.ai/sdk` now also accepts 0.5.x (`^0.3.0 || ^0.4.0 || ^0.5.0`), so installing it next to `@octen.ai/sdk` 0.5.0 shares one copy of the SDK. The tools use the same SDK methods as before.

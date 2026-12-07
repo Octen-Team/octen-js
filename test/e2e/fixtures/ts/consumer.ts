@@ -39,8 +39,13 @@ export async function callAll(): Promise<string[]> {
   hit(ids, '/broad-search', broad.request_id);
   const news = await client.search.newsSearch({ query: 'q', count: 1, subjects: { enable: true, count: 1 } });
   hit(ids, '/news-search', news.request_id);
-  const biz = await client.search.businessSearch({ query: 'q', entities: { enable: true, count: 1 } });
+  const biz = await client.search.businessSearch({
+    query: 'q',
+    entities: { enable: true, count: 1 },
+    records: { enable: true, count: 1, sources: ['edgar'] },
+  });
   hit(ids, '/business-search', biz.request_id);
+  void biz.data?.records?.[0]?.entities?.[0]?.identifiers?.sec_cik;
   let narrowed = '';
   for (const e of biz.data?.entities ?? []) {
     if (e.type === 'company') narrowed = e.identifiers?.stock_ticker ?? '';
@@ -51,7 +56,7 @@ export async function callAll(): Promise<string[]> {
   hit(ids, '/pulse-search', pulse.request_id);
   const place = await client.placeSearch.search({
     query: 'q',
-    places: { count: 1, max_reviews: 1 },
+    places: { count: 1 },
     latitude: 37.788,
     longitude: -122.4075,
     radius: 2000,

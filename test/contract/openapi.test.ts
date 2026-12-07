@@ -291,7 +291,14 @@ describe('OpenAPI contract: Monitor API', () => {
     [
       '/monitors/{id}/runs',
       (core: HttpCore) =>
-        new MonitorsResource(core).listRuns('mon_1', { status: 'completed', order_by: 'time_asc', only_changes: true, limit: 1, cursor: 'c' }),
+        new MonitorsResource(core).listRuns('mon_1', {
+          status: 'completed',
+          order_by: 'time_asc',
+          only_changed: true,
+          only_notified: true,
+          limit: 1,
+          cursor: 'c',
+        }),
       [],
     ],
     [

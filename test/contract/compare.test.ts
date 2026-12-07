@@ -86,14 +86,14 @@ describe('compareRequest', () => {
   });
 
   test('SDK-only field listed in known diffs is accepted', () => {
-    const d = mutate((x) => (x.fields.opts.fields.max_reviews = { t: 'integer' }));
-    const known: KnownDiff[] = [{ path: 'Req.opts.max_reviews', reason: 'documented elsewhere' }];
+    const d = mutate((x) => (x.fields.opts.fields.extra_flag = { t: 'integer' }));
+    const known: KnownDiff[] = [{ path: 'Req.opts.extra_flag', reason: 'documented elsewhere' }];
     expect(compareRequest(d, reqFlat, known, 'Req')).toEqual([]);
   });
 
   test('known diff for this root that no longer applies is reported', () => {
-    const known: KnownDiff[] = [{ path: 'Req.opts.max_reviews', reason: 'documented elsewhere' }];
-    expect(compareRequest(goodReq, reqFlat, known, 'Req')).toEqual([expect.stringMatching(/Req\.opts\.max_reviews.*known_diffs/)]);
+    const known: KnownDiff[] = [{ path: 'Req.opts.extra_flag', reason: 'documented elsewhere' }];
+    expect(compareRequest(goodReq, reqFlat, known, 'Req')).toEqual([expect.stringMatching(/Req\.opts\.extra_flag.*known_diffs/)]);
     // Entries for other roots are not this comparison's concern
     expect(compareRequest(goodReq, reqFlat, [{ path: 'Other.x', reason: 'r' }], 'Req')).toEqual([]);
   });
@@ -234,7 +234,6 @@ describe('known_diffs.json', () => {
       'MonitorUpdateRequest.topic.include_images',
       'MonitorUpdateRequest.topic.output_schema',
       'MonitorUpdateRequest.webhook.url#required',
-      'PlaceSearchRequest.places.max_reviews',
     ]);
     for (const d of diffs) expect(d.reason.trim()).not.toBe('');
   });

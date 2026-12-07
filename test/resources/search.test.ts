@@ -198,6 +198,45 @@ describe('SearchResource.businessSearch entities', () => {
   });
 });
 
+// Request and record shapes from the BusinessSearchRequest "Filing Records" and response "company" examples in testdata/openapi.json
+describe('SearchResource.businessSearch records', () => {
+  test('sends records options and types data.records', async () => {
+    const record = {
+      source: 'edgar',
+      title: 'EXAMPLE SEMICONDUCTOR CORP 8-K, 2026-08-26, EX-99.1',
+      url: 'https://www.sec.gov/Archives/edgar/data/1234567/000123456726000042/exsc-ex991.htm',
+      highlight: 'Record revenue for the second quarter, up 106% from a year ago...',
+      time_published: '2026-08-26T20:20:51Z',
+      entities: [
+        { type: 'company', role: 'issuer', name: 'EXAMPLE SEMICONDUCTOR CORP', identifiers: { sec_cik: '0001234567', stock_ticker: 'XNAS:EXSC' } },
+      ],
+      facts: { form: '8-K', accession: '0001234567-26-000042', items: ['2.02 Results of Operations and Financial Condition'] },
+    };
+    const { core, calls } = makeFetch({ code: 0, request_id: 'req_1', data: { query: 'q', records: [record] } });
+    const res = await new SearchResource(core).businessSearch({
+      query: 'Example Semiconductor insider stock sales',
+      records: { enable: true, count: 20, sources: ['edgar'] },
+    });
+    expect(calls[0]?.body).toEqual({
+      query: 'Example Semiconductor insider stock sales',
+      records: { enable: true, count: 20, sources: ['edgar'] },
+    });
+    const first = res.data?.records?.[0];
+    expect(first?.entities?.[0]?.identifiers?.sec_cik).toBe('0001234567');
+    expect(first?.facts?.form).toBe('8-K');
+  });
+
+  test('rejects an unknown records option', async () => {
+    const { core, fetchImpl } = makeFetch();
+    const err = await new SearchResource(core)
+      .businessSearch({ query: 'q', records: { enable: true, limit: 3 } } as never)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(OctenValidationError);
+    expect((err as OctenValidationError).field).toBe('records.limit');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
 // Every documented SearchRequest field with a distinct non-default value (testdata/openapi.json, SearchRequest).
 const fullSearchParams = {
   query: 'eu ai act',

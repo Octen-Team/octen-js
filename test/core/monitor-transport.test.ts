@@ -105,9 +105,9 @@ describe('HttpCore.request shapes', () => {
   it('sends GET without a body or content-type, with the query string', async () => {
     const { core, seen } = makeCore([ok()]);
     await core.request('GET', '/monitors/mon_1/runs', {
-      query: { status: 'completed', only_changes: true, limit: 10, cursor: undefined },
+      query: { status: 'completed', only_changed: true, limit: 10, cursor: undefined },
     });
-    expect(seen[0]!.url).toBe('https://api.example.com/monitors/mon_1/runs?status=completed&only_changes=true&limit=10');
+    expect(seen[0]!.url).toBe('https://api.example.com/monitors/mon_1/runs?status=completed&only_changed=true&limit=10');
     expect(seen[0]!.init.method).toBe('GET');
     expect(seen[0]!.init.body).toBeUndefined();
     const headers = new Headers(seen[0]!.init.headers);
