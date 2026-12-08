@@ -16,16 +16,25 @@ function fail(field: string, message: string): never {
   throw new OctenValidationError(field, message);
 }
 
-// Only what the API reference states: messages, the role and tier enums, an object schema for json_schema.
+// Only what the API reference states: messages with a role and content, the tier enum, an object schema for json_schema.
 function assertCreate(params: unknown): void {
   if (!isPlainObject(params)) fail('params', 'params must be an object.');
   const { messages, tier } = params;
   if (!Array.isArray(messages) || messages.length === 0) fail('messages', 'messages must be a non-empty array.');
   messages.forEach((m: unknown, i) => {
-    const role = isPlainObject(m) ? m.role : undefined;
-    if (!(SEARCH_AGENT_ROLES as readonly unknown[]).includes(role)) {
-      fail(`messages[${i}].role`, `messages[${i}].role must be one of: ${SEARCH_AGENT_ROLES.join(', ')}.`);
+    const at = `messages[${i}]`;
+    if (!isPlainObject(m)) fail(at, `${at} must be an object.`);
+    if (!(SEARCH_AGENT_ROLES as readonly unknown[]).includes(m.role)) {
+      fail(`${at}.role`, `${at}.role must be one of: ${SEARCH_AGENT_ROLES.join(', ')}.`);
     }
+    const content = m.content;
+    if (typeof content === 'string') return;
+    if (!Array.isArray(content)) fail(`${at}.content`, `${at}.content must be a string or an array of text blocks.`);
+    content.forEach((block: unknown, j) => {
+      if (!isPlainObject(block) || block.type !== 'text') {
+        fail(`${at}.content[${j}].type`, `${at}.content[${j}].type must be "text".`);
+      }
+    });
   });
   if (tier !== undefined && !(SEARCH_AGENT_TIERS as readonly unknown[]).includes(tier)) {
     fail('tier', `tier must be one of: ${SEARCH_AGENT_TIERS.join(', ')}.`);

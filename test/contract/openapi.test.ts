@@ -362,13 +362,27 @@ describe('OpenAPI contract: Search Agent API', () => {
   const props = (name: string) => schemas[name]?.properties ?? {};
 
   test('SearchAgentRequest fields match the public spec, apart from stream', () => {
+    const required = (f: Record<string, object>) =>
+      Object.entries(f).filter(([, d]) => (d as { required?: true }).required === true).map(([k]) => k).sort();
     const fields = SearchAgentRequestDesc.fields;
     expect(Object.keys(fields).sort()).toEqual(Object.keys(props('SearchAgentRequest')).filter((k) => k !== 'stream').sort());
-    expect(schemas.SearchAgentRequest?.required).toEqual(['messages']);
+    expect(required(fields)).toEqual([...(schemas.SearchAgentRequest?.required ?? [])].sort());
     expect([...SEARCH_AGENT_TIERS]).toEqual(props('SearchAgentRequest').tier?.enum);
     const message = props('SearchAgentMessage');
     expect(Object.keys(fields.messages.items.fields).sort()).toEqual(Object.keys(message).sort());
+    expect(required(fields.messages.items.fields)).toEqual([...(schemas.SearchAgentMessage?.required ?? [])].sort());
     expect([...SEARCH_AGENT_ROLES]).toEqual(message.role?.enum);
+    // assertCreate accepts exactly these content shapes: a string, or blocks whose required type is "text".
+    expect(message.content?.oneOf).toEqual([
+      { type: 'string' },
+      { type: 'array', items: { $ref: ref('SearchAgentTextContentBlock') } },
+    ]);
+    const block = schemas.SearchAgentTextContentBlock;
+    expect([block?.required, block?.properties?.type?.enum, Object.keys(block?.properties ?? {}).sort()]).toEqual([
+      ['type'],
+      ['text'],
+      ['text', 'type'],
+    ]);
     const format = props('SearchAgentResponseFormat');
     expect(Object.keys(fields.response_format.fields).sort()).toEqual(Object.keys(format).sort());
     expect([...fields.response_format.fields.type.enum]).toEqual(format.type?.enum);

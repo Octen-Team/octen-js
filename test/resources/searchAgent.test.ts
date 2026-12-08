@@ -75,6 +75,9 @@ describe('Search Agent requests', () => {
       'response_format.schema',
     ],
     ['unknown field', { messages: MESSAGES, stream: true }, 'stream'],
+    ['a message without content', { messages: [{ role: 'user' }] }, 'messages[0].content'],
+    ['content that is neither a string nor blocks', { messages: [{ role: 'user', content: 5 }] }, 'messages[0].content'],
+    ['a block that is not text', { messages: [{ role: 'user', content: [{ type: 'image' }] }] }, 'messages[0].content[0].type'],
   ])('create refuses %s before sending', async (_name, params, field) => {
     const { agent, requests } = setup();
     const err = await agent.create(params as never).catch((e: unknown) => e);
