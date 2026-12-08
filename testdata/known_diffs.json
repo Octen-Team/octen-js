@@ -38,5 +38,9 @@
   {
     "path": "MonitorUpdateRequest.webhook.url#required",
     "reason": "Optional in the SDK: the server accepts {\"rotate_secret\": true} without url when the monitor already has a webhook (Monitor Webhooks docs, Secret Management; verified on production 2026-11-30), but the schema marks url required."
+  },
+  {
+    "path": "SearchAgentTask.stop_reason",
+    "reason": "Nullable in the SDK: the API returns stop_reason null until the task stops (production sample test/fixtures/search_agent/get_running.json), but the schema does not mark it nullable."
   }
 ]

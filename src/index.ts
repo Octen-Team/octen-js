@@ -53,6 +53,14 @@ export type {
   SearchPremierResponse,
   SearchResponse,
 } from './schema/search';
+export type {
+  SearchAgentCreateParams,
+  SearchAgentMessage,
+  SearchAgentResponse,
+  SearchAgentResponseFormat,
+  SearchAgentTask,
+  SearchAgentTextContentBlock,
+} from './schema/searchAgent';
 export type { VideoSearchParams, VideoSearchResponse } from './schema/videoSearch';
 export type { VLEmbeddingParams, VLEmbeddingResponse } from './schema/vlEmbedding';
 export { VERSION } from './version';
