@@ -304,6 +304,24 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(1);
   });
 
+  test('Search Agent: a new message property, a repointed request and a relaxed schema rule are drift', () => {
+    type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const cases: [string, (s: Loose) => void, RegExp][] = [
+      ['agent-message.json', (s) => { s.components.schemas.SearchAgentMessage.properties.name = { type: 'string' }; }, /schema SearchAgentMessage/],
+      ['agent-ref.json', (s) => {
+        s.paths['/v1/agent'].post.requestBody.content['application/json'].schema = { $ref: '#/components/schemas/SearchAgentResponse' };
+      }, /POST \/v1\/agent refs/],
+      ['agent-rule.json', (s) => {
+        s.components.schemas.SearchAgentResponseFormat.properties.schema.description = 'The JSON Schema definition object.';
+      }, /SearchAgentResponseFormat\.schema description/],
+    ];
+    for (const [file, mutate, want] of cases) {
+      const r = run(writeSpec(file, (s) => mutate(s as unknown as Loose)));
+      expect(r.out).toMatch(want);
+      expect(r.status).toBe(1);
+    }
+  });
+
   test('garbage instead of JSON exits 2', () => {
     const live = join(dir, 'garbage.json');
     writeFileSync(live, '<html>not json</html>');

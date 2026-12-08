@@ -113,6 +113,10 @@ function searchAgentAll(spec: OpenAPI): Map<string, string> {
     (post?.requestBody as Raw | undefined)?.content,
     ((post?.responses as Raw | undefined)?.['200'] as Raw | undefined)?.content,
   ].map((c) => (isRaw(c) && isRaw(c['application/json']) ? (c['application/json'] as Raw).schema : null)))));
+  // The rule create() enforces locally (a json_schema schema must be an object) is stated only in prose.
+  const format = schemas.SearchAgentResponseFormat as Raw | undefined;
+  const schemaProp = ((format?.properties as Raw | undefined)?.schema as Raw | undefined)?.description;
+  out.set('SearchAgentResponseFormat.schema description', JSON.stringify(schemaProp ?? null));
   return out;
 }
 
