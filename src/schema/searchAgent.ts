@@ -31,7 +31,7 @@ export const SearchAgentRequestDesc = {
   },
 } as const satisfies ObjectDesc;
 
-export type SearchAgentTextContentBlock = { type: 'text'; text?: string };
+export type SearchAgentTextContentBlock = { type: 'text'; text?: string | undefined };
 
 export type SearchAgentMessage = {
   role: (typeof SEARCH_AGENT_ROLES)[number];
@@ -39,17 +39,17 @@ export type SearchAgentMessage = {
 };
 
 export type SearchAgentResponseFormat =
-  | { type?: 'text' }
+  | { type?: 'text' | undefined }
   | { type: 'json_schema'; schema: Readonly<Record<string, unknown>> };
 
 export type SearchAgentCreateParams = {
   messages: readonly SearchAgentMessage[];
   /** `auto` (the API default) is billed by actual usage; `low`, `medium` and `high` add depth, cost and time. */
-  tier?: (typeof SEARCH_AGENT_TIERS)[number];
+  tier?: (typeof SEARCH_AGENT_TIERS)[number] | undefined;
   /** `{ type: 'json_schema', schema }` returns the answer as JSON text in `message.content`. */
-  response_format?: SearchAgentResponseFormat;
+  response_format?: SearchAgentResponseFormat | undefined;
   /** The `task_id` of an earlier task, to ask a follow-up. */
-  previous_task_id?: string;
+  previous_task_id?: string | undefined;
 };
 
 // Enums are plain strings so values added later still type-check.

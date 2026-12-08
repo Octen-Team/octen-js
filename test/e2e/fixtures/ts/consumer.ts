@@ -128,6 +128,16 @@ export async function errorHandling(): Promise<string> {
   }
 }
 
+// A Search Agent follow-up passes the earlier task_id as is; must compile under exactOptionalPropertyTypes.
+export async function searchAgentFollowUp(): Promise<void> {
+  const task = await client.searchAgent.create({ messages: [{ role: 'user', content: 'q' }], tier: undefined });
+  await client.searchAgent.create({
+    messages: [{ role: 'user', content: [{ type: 'text', text: undefined }] }],
+    previous_task_id: task.task_id,
+    response_format: undefined,
+  });
+}
+
 callAll()
   .then((ids) => {
     if (ids.length !== 13 || ids.some((id) => !id.startsWith('fake-'))) throw new Error(`unexpected ids ${ids.join(',')}`);

@@ -322,6 +322,26 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     }
   });
 
+  test('Search Agent: a new field named description and a new GET parameter are drift, reordered properties are not', () => {
+    type Loose = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const described = run(writeSpec('agent-description.json', (s) => {
+      (s as unknown as Loose).components.schemas.SearchAgentMessage.properties.description = { type: 'string' };
+    }));
+    expect(described.out).toMatch(/schema SearchAgentMessage/);
+    expect(described.status).toBe(1);
+    const param = run(writeSpec('agent-param.json', (s) => {
+      (s as unknown as Loose).paths['/v1/agent/{task_id}'].get.parameters.push({ name: 'fields', in: 'query', required: true, schema: { type: 'string' } });
+    }));
+    expect(param.out).toMatch(/GET \/v1\/agent\/\{task_id\} request/);
+    expect(param.status).toBe(1);
+    const reordered = run(writeSpec('agent-order.json', (s) => {
+      const req = (s as unknown as Loose).components.schemas.SearchAgentRequest;
+      req.properties = Object.fromEntries(Object.entries(req.properties as Loose).reverse());
+    }));
+    expect(reordered.out).toMatch(/No drift/);
+    expect(reordered.status).toBe(0);
+  });
+
   test('garbage instead of JSON exits 2', () => {
     const live = join(dir, 'garbage.json');
     writeFileSync(live, '<html>not json</html>');

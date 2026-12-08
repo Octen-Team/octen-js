@@ -93,13 +93,15 @@ const SEARCH_AGENT_REQUEST_SCHEMAS = [
   'SearchAgentResponseFormat',
 ];
 
-function stripDocs(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(stripDocs);
+// Drops annotations from schema nodes (keys under `properties` are field names and stay) and sorts keys.
+function stripDocs(node: unknown, names = false): unknown {
+  if (Array.isArray(node)) return node.map((n) => stripDocs(n));
   if (!isRaw(node)) return node;
   return Object.fromEntries(
     Object.entries(node)
-      .filter(([k]) => k !== 'description' && k !== 'example' && k !== 'examples')
-      .map(([k, v]) => [k, stripDocs(v)]),
+      .filter(([k]) => names || (k !== 'description' && k !== 'example' && k !== 'examples'))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => [k, stripDocs(v, !names && k === 'properties')]),
   );
 }
 
@@ -113,6 +115,8 @@ function searchAgentAll(spec: OpenAPI): Map<string, string> {
     (post?.requestBody as Raw | undefined)?.content,
     ((post?.responses as Raw | undefined)?.['200'] as Raw | undefined)?.content,
   ].map((c) => (isRaw(c) && isRaw(c['application/json']) ? (c['application/json'] as Raw).schema : null)))));
+  const get = paths['/v1/agent/{task_id}']?.get;
+  out.set('GET /v1/agent/{task_id} request', JSON.stringify(stripDocs({ parameters: get?.parameters ?? null, requestBody: get?.requestBody ?? null })));
   // The rule create() enforces locally (a json_schema schema must be an object) is stated only in prose.
   const format = schemas.SearchAgentResponseFormat as Raw | undefined;
   const schemaProp = ((format?.properties as Raw | undefined)?.schema as Raw | undefined)?.description;
