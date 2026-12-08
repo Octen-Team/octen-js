@@ -84,6 +84,46 @@ function schemaRef(spec: OpenAPI, path: string, side: 'request' | 'response', me
   return ref;
 }
 
+// Search Agent: the request holds a oneOf (message content) and a free-form object (the JSON schema) that
+// flattenSchema refuses, so its schemas are compared as JSON without descriptions and examples.
+const SEARCH_AGENT_REQUEST_SCHEMAS = [
+  'SearchAgentRequest',
+  'SearchAgentMessage',
+  'SearchAgentTextContentBlock',
+  'SearchAgentResponseFormat',
+];
+
+// Drops annotations from schema nodes (keys under `properties` are field names and stay) and sorts keys.
+function stripDocs(node: unknown, names = false): unknown {
+  if (Array.isArray(node)) return node.map((n) => stripDocs(n));
+  if (!isRaw(node)) return node;
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([k]) => names || (k !== 'description' && k !== 'example' && k !== 'examples'))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => [k, stripDocs(v, !names && k === 'properties')]),
+  );
+}
+
+function searchAgentAll(spec: OpenAPI): Map<string, string> {
+  const schemas = (spec.components?.schemas ?? {}) as Raw;
+  const out = new Map<string, string>();
+  for (const name of SEARCH_AGENT_REQUEST_SCHEMAS) out.set(`schema ${name}`, JSON.stringify(stripDocs(schemas[name]) ?? null));
+  const paths = (spec.paths ?? {}) as Record<string, Record<string, Raw>>;
+  const post = paths['/v1/agent']?.post;
+  out.set('POST /v1/agent refs', JSON.stringify(stripDocs([
+    (post?.requestBody as Raw | undefined)?.content,
+    ((post?.responses as Raw | undefined)?.['200'] as Raw | undefined)?.content,
+  ].map((c) => (isRaw(c) && isRaw(c['application/json']) ? (c['application/json'] as Raw).schema : null)))));
+  const get = paths['/v1/agent/{task_id}']?.get;
+  out.set('GET /v1/agent/{task_id} request', JSON.stringify(stripDocs({ parameters: get?.parameters ?? null, requestBody: get?.requestBody ?? null })));
+  // The rule create() enforces locally (a json_schema schema must be an object) is stated only in prose.
+  const format = schemas.SearchAgentResponseFormat as Raw | undefined;
+  const schemaProp = ((format?.properties as Raw | undefined)?.schema as Raw | undefined)?.description;
+  out.set('SearchAgentResponseFormat.schema description', JSON.stringify(schemaProp ?? null));
+  return out;
+}
+
 function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: string, out: string[]): void {
   if (a === undefined && b === undefined) return;
   if (a === undefined) return void out.push(`${where}: added in live spec (${b?.type})`);
@@ -215,6 +255,9 @@ function flattenAll(spec: OpenAPI): Map<string, FlatSchema> {
     flat.set(`${label} response`, flattenSchema(spec, schemaRef(spec, path, 'response', method), 'response'));
   }
   flat.set('webhook payload', flattenSchema(spec, webhookPayloadRef(spec), 'response'));
+  // POST /v1/agent answers with a oneOf (task or stream chunk); the SDK reads the task branch only.
+  flat.set('POST /v1/agent response', flattenSchema(spec, '#/components/schemas/SearchAgentResponse', 'response'));
+  flat.set('GET /v1/agent/{task_id} response', flattenSchema(spec, schemaRef(spec, '/v1/agent/{task_id}', 'response', 'get'), 'response'));
   return flat;
 }
 
@@ -276,7 +319,7 @@ async function main(): Promise<number> {
     snapshot = flattenAll(spec);
     snapshotBounds = cardinalityAll(spec);
     snapshotLimits = limitTextAll(spec);
-    snapshotValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
+    snapshotValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
   } catch (err) {
     console.error(`cannot read the snapshot (${SNAPSHOT_PATH}): ${String(err)}`);
     return 2;
@@ -286,7 +329,7 @@ async function main(): Promise<number> {
     live = flattenAll(spec);
     liveBounds = cardinalityAll(spec);
     liveLimits = limitTextAll(spec);
-    liveValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec)]);
+    liveValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
   } catch (err) {
     // A structure flattenSchema does not recognize in the live spec also needs a human look
     console.error(`cannot read the live spec (${LIVE_URL}): ${String(err)}`);

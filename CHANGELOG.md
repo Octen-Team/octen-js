@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.0
+
+### Added
+
+- `searchAgent`, the Search Agent API: `create` (`POST /v1/agent`) submits a task with `messages`, `tier`, `response_format` and `previous_task_id`, and `get` (`GET /v1/agent/{task_id}`) reads it. `create` is retried only on HTTP 429 or a connection error before the request was sent. New types: `SearchAgentCreateParams`, `SearchAgentMessage`, `SearchAgentTextContentBlock`, `SearchAgentResponseFormat`, `SearchAgentResponse` and `SearchAgentTask`.
+
 ## 0.6.0
 
 Request and response types now follow the public API reference (OpenAPI snapshot of 2026-12-07).

@@ -279,6 +279,39 @@ export default {
 
 `verifyWebhook` checks `X-Octen-Signature` (HMAC-SHA256) with Web Crypto, so it runs on Node 20+, Deno, Bun and Cloudflare Workers, and rejects an `X-Octen-Timestamp` more than 300 seconds from now (`toleranceSeconds` changes that). It needs no API key. `headers` can be a `Headers` object or a plain object such as Node's `req.headers`. The `MonitorWebhookPayload` type describes the body. In run items and events, the values of `changed` are typed `unknown`: each field's `previous` and `current` can be a string, number or boolean.
 
+### Search Agent API
+
+The Search Agent answers a question with cited sources, as Markdown or as JSON that matches your schema. `create` submits a task and returns its `task_id` right away; `get` reads the task until `status` is `succeeded`, `failed` or `cancelled`.
+
+```ts
+const task = await client.searchAgent.create({
+  messages: [{ role: 'user', content: 'Who won the 2025 Nobel Prize in Physics?' }],
+  tier: 'low',
+});
+let result = await client.searchAgent.get(task.task_id as string);
+while (result.status === 'queued' || result.status === 'running') {
+  await new Promise((r) => setTimeout(r, 3000));
+  result = await client.searchAgent.get(task.task_id as string);
+}
+if (result.status === 'succeeded') {
+  const message = result.choices?.[0]?.message;
+  console.log(message?.content);
+  for (const a of message?.annotations ?? []) console.log(a.url_citation?.url);
+} else {
+  console.log(result.status, result.error);
+}
+```
+
+- `tier`: `auto` (the API default, billed by actual usage), `low`, `medium` or `high` (more search depth, cost and time in that order).
+- `response_format: { type: 'json_schema', schema }` returns the answer as JSON text in `message.content`; `schema` must have a top-level `type: 'object'`.
+- `previous_task_id: task.task_id` asks a follow-up in the same conversation.
+- `create` is retried only on HTTP 429 or a connection error before the request was sent, since each call starts a new task. An unknown or expired `task_id` fails with `OctenAPIError` status 404.
+
+| Method | Endpoint |
+|---|---|
+| `searchAgent.create(params)` | `POST /v1/agent` |
+| `searchAgent.get(taskId)` | `GET /v1/agent/{task_id}` |
+
 ### Local validation
 
 Before sending anything the SDK checks the required input and rejects keys it does not know, at every nesting level (`OctenValidationError`, with the offending path in `field`, for example `highlight.max_token`). It does not check value ranges (for example `count`); out-of-range values come back from the server as a 400 (`OctenBadRequestError`). Keys whose value is `undefined` are treated as not passed. Values that JSON would silently turn into `null` are rejected instead: `NaN` and `Infinity` anywhere, and `undefined` items inside arrays (`field` is then the item's path, for example `include_domains[1]`). `broadSearch`'s `search_options` takes the same keys as `search`, except `query`.
@@ -291,6 +324,7 @@ The required input, checked with `field` naming the offending path:
 - `extract`: `urls` must be an array of 1 to 20 URLs (`urls`), each a non-empty string (not only whitespace) of at most 2048 characters (`urls[1]` names the offending item).
 - `embedding.create`: `input` must be an array of 1 to 1000 strings (`input`), none empty or only whitespace (`input[2]` names the offending item). The server would accept a blank item and bill it.
 - `vlEmbedding.create`: `model` must be a non-empty string (`model`; its value is checked by the server), and `input.contents` must hold 1 to 20 items (`input.contents`), each with exactly one of `text`, `image` or `video` set to a non-empty string (`input.contents[0]`), as the API reference says.
+- `searchAgent.create`: `messages` must be a non-empty array (`messages`), each with a `role` of `system`, `user` or `assistant` (`messages[0].role`) and a `content` that is a string or an array of `{ type: 'text', text }` blocks (`messages[0].content`, `messages[0].content[0].type`); `tier`, if set, must be `auto`, `low`, `medium` or `high` (`tier`); with `response_format.type: 'json_schema'`, `schema` must be an object whose `type` is `'object'` (`response_format.schema`). Other keys inside `content` blocks and inside `schema` are not checked locally.
 
 Other lengths are not checked locally: a `query` over 500 characters comes back as a 400. For Embedding and VL Embedding, a `dimension` above the model's maximum, more than 5 images or more than 1 video, or an `fps` outside 0 to 1 comes back as a 400. For Extract, an out-of-range `include_links.max_links` or `query`, or an unknown `mode`, `format` or `scope`, comes back as a 400; the server adjusts an out-of-range `timeout` or `max_age_seconds` to the nearest bound instead.
 
@@ -438,6 +472,7 @@ Compared with `octen-py` 0.13.1:
 | VL Embedding call | `client.vl_embedding.create(model=..., contents=[...], ...)`, with `contents` at the top level | `client.vlEmbedding.create({ model, input: { contents: [...] }, ... })` as in the API reference |
 | VL Embedding local checks | One of text, image or video per item, 1 to 20 items, at most 5 images and 1 video, the `model` value, `dimension` against the model's maximum, `fps` 0 to 1 | A non-blank `model` and the items (1 to 20, each with exactly one non-blank text, image or video); the model name, counts and ranges are checked by the server |
 | VL result `type` | `vl` or `fusion`; any other value fails validation | Returned as given |
+| Search Agent call | `client.search_agent.create(messages, tier=..., response_format=..., previous_task_id=...)` with keyword arguments; `get(task_id)` returns a model | `client.searchAgent.create({ messages, tier, response_format, previous_task_id })` with the request body as in the API reference; `get(taskId)` returns the parsed JSON, typed |
 
 ## Integrations
 

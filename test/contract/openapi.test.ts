@@ -31,6 +31,14 @@ import {
   MonitorWebhookPayloadDesc,
 } from '../../src/schema/monitor';
 import { MonitorsResource } from '../../src/resources/monitors';
+import { SearchAgentResource } from '../../src/resources/searchAgent';
+import {
+  SEARCH_AGENT_ROLES,
+  SEARCH_AGENT_TIERS,
+  SearchAgentRequestDesc,
+  SearchAgentResponseDesc,
+  SearchAgentTaskDesc,
+} from '../../src/schema/searchAgent';
 import type { HttpCore } from '../../src/core/http';
 import type { ObjectDesc } from '../../src/schema/descriptor';
 import { DesignSearchResource } from '../../src/resources/designSearch';
@@ -176,6 +184,8 @@ describe('OpenAPI contract', () => {
       ...endpoints.flatMap((ep) => [ep.request[0], ep.response[0]]),
       ...monitorOps.flatMap((op) => [...(op.request ? [op.request[0]] : []), op.response[0]]),
       'MonitorWebhookPayload',
+      'SearchAgentResponse',
+      'SearchAgentTask',
     ]);
     expect(knownDiffs.length).toBeGreaterThan(0);
     for (const d of knownDiffs) {
@@ -342,3 +352,70 @@ describe('OpenAPI contract: Monitor API', () => {
   });
 });
 
+
+// Search Agent: the request has a oneOf (message content) and a free-form object (the JSON schema), which
+// flattenSchema refuses in a request, so its top-level fields and enums are compared directly.
+describe('OpenAPI contract: Search Agent API', () => {
+  type Raw = Record<string, unknown> & { properties?: Record<string, Raw>; required?: string[]; enum?: string[] };
+  const schemas = (spec.components?.schemas ?? {}) as Record<string, Raw>;
+  const paths = spec.paths as Record<string, Record<string, Raw>>;
+  const props = (name: string) => schemas[name]?.properties ?? {};
+
+  test('SearchAgentRequest fields match the public spec, apart from stream', () => {
+    const required = (f: Record<string, object>) =>
+      Object.entries(f).filter(([, d]) => (d as { required?: true }).required === true).map(([k]) => k).sort();
+    const fields = SearchAgentRequestDesc.fields;
+    expect(Object.keys(fields).sort()).toEqual(Object.keys(props('SearchAgentRequest')).filter((k) => k !== 'stream').sort());
+    expect(required(fields)).toEqual([...(schemas.SearchAgentRequest?.required ?? [])].sort());
+    expect([...SEARCH_AGENT_TIERS]).toEqual(props('SearchAgentRequest').tier?.enum);
+    const message = props('SearchAgentMessage');
+    expect(Object.keys(fields.messages.items.fields).sort()).toEqual(Object.keys(message).sort());
+    expect(required(fields.messages.items.fields)).toEqual([...(schemas.SearchAgentMessage?.required ?? [])].sort());
+    expect([...SEARCH_AGENT_ROLES]).toEqual(message.role?.enum);
+    // assertCreate accepts exactly these content shapes: a string, or blocks whose required type is "text".
+    expect(message.content?.oneOf).toEqual([
+      { type: 'string' },
+      { type: 'array', items: { $ref: ref('SearchAgentTextContentBlock') } },
+    ]);
+    const block = schemas.SearchAgentTextContentBlock;
+    expect([block?.required, block?.properties?.type?.enum, Object.keys(block?.properties ?? {}).sort()]).toEqual([
+      ['type'],
+      ['text'],
+      ['text', 'type'],
+    ]);
+    const format = props('SearchAgentResponseFormat');
+    expect(Object.keys(fields.response_format.fields).sort()).toEqual(Object.keys(format).sort());
+    expect([...fields.response_format.fields.type.enum]).toEqual(format.type?.enum);
+  });
+
+  test.each([
+    ['SearchAgentResponse', SearchAgentResponseDesc],
+    ['SearchAgentTask', SearchAgentTaskDesc],
+  ] as const)('%s matches the public spec', (name, desc) => {
+    expect(compareResponse(desc, flattenSchema(spec, ref(name), 'response'), knownDiffs, name)).toEqual([]);
+  });
+
+  test('POST /v1/agent and GET /v1/agent/{task_id}: snapshot refs match and the SDK sends there', async () => {
+    const post = paths['/v1/agent']?.post as Raw & {
+      requestBody?: { content?: Record<string, { schema?: { $ref?: string } }> };
+      responses?: Record<string, { content?: Record<string, { schema?: { oneOf?: Array<{ $ref?: string }> } }> }>;
+    };
+    expect(post?.requestBody?.content?.['application/json']?.schema?.$ref).toBe(ref('SearchAgentRequest'));
+    const oneOf = post?.responses?.['200']?.content?.['application/json']?.schema?.oneOf ?? [];
+    expect(oneOf.map((o) => o.$ref)).toContain(ref('SearchAgentResponse'));
+    const get = paths['/v1/agent/{task_id}']?.get as Raw & {
+      requestBody?: unknown;
+      responses?: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }>;
+    };
+    expect(get?.requestBody).toBeUndefined();
+    expect(get?.responses?.['200']?.content?.['application/json']?.schema?.$ref).toBe(ref('SearchAgentTask'));
+    const { core, requests } = makeFetch({ request_id: 'r', task_id: 'agent-1', status: 'queued' });
+    const agent = new SearchAgentResource(core);
+    await agent.create({ messages: [{ role: 'user', content: 'q' }] });
+    await agent.get('agent-1');
+    expect(requests.map((c) => [c.method, c.url])).toEqual([
+      ['POST', `${BASE}/v1/agent`],
+      ['GET', `${BASE}/v1/agent/agent-1`],
+    ]);
+  });
+});

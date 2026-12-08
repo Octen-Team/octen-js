@@ -168,7 +168,7 @@ function assertUpdate(params: unknown): void {
   checkCommon(params, true);
 }
 
-function pathId(field: string, value: unknown): string {
+export function pathId(field: string, value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') fail(field, `${field} must be a non-blank string.`);
   // encodeURIComponent leaves these as-is and the URL parser would resolve them as path segments.
   if (value === '.' || value === '..') fail(field, `${field} must not be "." or "..".`);

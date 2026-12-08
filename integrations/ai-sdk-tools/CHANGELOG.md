@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- No tool or API change: the dependency range for `@octen.ai/sdk` now also accepts 0.7.x (`^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0`), so installing it next to `@octen.ai/sdk` 0.7.0 shares one copy of the SDK. SDK 0.7.0 only adds the Search Agent API, which the tools do not use.
+
 ## 0.4.0
 
 ### Breaking

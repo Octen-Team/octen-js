@@ -7,6 +7,7 @@ import { EmbeddingResource } from './resources/embedding';
 import { ExtractResource } from './resources/extract';
 import { ImageSearchResource } from './resources/imageSearch';
 import { MonitorsResource } from './resources/monitors';
+import { SearchAgentResource } from './resources/searchAgent';
 import { PlaceSearchResource } from './resources/placeSearch';
 import { SearchResource } from './resources/search';
 import { VideoSearchResource } from './resources/videoSearch';
@@ -107,6 +108,8 @@ export default class Octen {
   readonly vlEmbedding: VLEmbeddingResource;
   /** Monitor API: watch a topic or pages on a schedule. */
   readonly monitors: MonitorsResource;
+  /** Search Agent API: submit a research question, then read its cited answer. */
+  readonly searchAgent: SearchAgentResource;
 
   constructor(opts: ClientOptions = {}) {
     if (isBrowser() && opts.dangerouslyAllowBrowser !== true) {
@@ -139,5 +142,6 @@ export default class Octen {
     this.embedding = new EmbeddingResource(http);
     this.vlEmbedding = new VLEmbeddingResource(http);
     this.monitors = new MonitorsResource(http);
+    this.searchAgent = new SearchAgentResource(http);
   }
 }

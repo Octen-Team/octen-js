@@ -234,6 +234,7 @@ describe('known_diffs.json', () => {
       'MonitorUpdateRequest.topic.include_images',
       'MonitorUpdateRequest.topic.output_schema',
       'MonitorUpdateRequest.webhook.url#required',
+      'SearchAgentTask.stop_reason',
     ]);
     for (const d of diffs) expect(d.reason.trim()).not.toBe('');
   });
