@@ -121,7 +121,8 @@ describe('poll errors', () => {
     expect(seconds(api.gets(), start)[1]).toBeGreaterThanOrEqual(20);
   });
 
-  it('a Retry-After past the wait returns the task id at once', async () => {
+  it('a Retry-After past the wait sends no more checks and returns the task id when the wait ends', async () => {
+    // Returning early would have the model continue at once and hit the same 429 again.
     const limited = () => respond({ http_status: 429, body: { code: 429, msg: 'Too many requests.' } }, { 'retry-after': '120' });
     const { api, t } = setup({ get: limited }, { maxWaitSeconds: 30 });
     const start = Date.now();
@@ -129,7 +130,17 @@ describe('poll errors', () => {
     expect(result['task_id']).toBe(TASK_ID);
     expect(result['last_error']).toContain('429');
     expect(api.gets()).toHaveLength(1);
-    expect(Date.now() - start).toBeLessThan(1_000);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(30_000);
+    expect(Date.now() - start).toBeLessThanOrEqual(30_250);
+  });
+
+  it('a Retry-After that ends after the usual last check but before the deadline still gets one more check', async () => {
+    const limited = () => respond({ http_status: 429, body: { code: 429, msg: 'Too many requests.' } }, { 'retry-after': '9' });
+    const { api, t } = setup({ get: (_c, _i, n) => (n === 0 ? limited() : task('succeeded')) }, { maxWaitSeconds: 10 });
+    const start = Date.now();
+    const result = (await drive(call(t, { task_id: TASK_ID }))) as Record<string, unknown>;
+    expect(result['status']).toBe('succeeded');
+    expect(seconds(api.gets(), start)).toEqual([0, 9]);
   });
 
   it('a real error that lands as the deadline fires is still reported', async () => {

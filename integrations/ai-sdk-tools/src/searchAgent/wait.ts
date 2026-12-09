@@ -121,15 +121,22 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
   let lastError: string | undefined;
   try {
     let at = opts.fresh ? start + FIRST_POLL_MS : start;
+    let notBefore = 0;
     for (;;) {
       const finalAt = deadline - FINAL_POLL_LEAD_MS;
+      // A Retry-After past the wait: use up the wait, so the model does not continue straight into another 429.
+      if (notBefore > deadline - MIN_REMAINING_MS) {
+        await sleep(deadline - Date.now(), wait.signal);
+        if (isAborted(opts.signal)) throw abortedWhileRunning(taskId, opts.signal);
+        break;
+      }
       const last = at >= finalAt;
-      await sleep((last ? Math.max(finalAt, Date.now()) : at) - Date.now(), wait.signal);
+      await sleep((last ? Math.max(finalAt, notBefore, Date.now()) : at) - Date.now(), wait.signal);
       if (isAborted(opts.signal)) throw abortedWhileRunning(taskId, opts.signal);
       if (wait.signal.aborted || deadline - Date.now() < MIN_REMAINING_MS) break;
       const pollStart = Date.now();
       let task: SearchAgentTask | undefined;
-      let notBefore = 0;
+      notBefore = 0;
       try {
         const work = client.searchAgent.get(taskId, { signal: wait.signal, timeout: Math.min(POLL_TIMEOUT_MS, deadline - pollStart) });
         task = await untilAborted(work, wait.signal);
@@ -156,7 +163,6 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
         }
       }
       if (last) break;
-      if (notBefore > deadline - FINAL_POLL_LEAD_MS) break;
       const interval = opts.fresh && pollStart - start < FAST_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
       at = Math.max(pollStart + interval, notBefore);
     }

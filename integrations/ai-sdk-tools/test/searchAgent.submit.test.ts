@@ -53,7 +53,7 @@ describe('octenSearchAgent model input', () => {
   it('treats null and blank as absent', async () => {
     const { api, t } = setup();
     await drive(call(t, { query: 'Q', task_id: null, previous_task_id: ' ' }));
-    expect(api.posts()[0]?.body).toEqual({ messages: [{ role: 'user', content: 'Q' }], tier: 'low' });
+    expect(api.posts()[0]?.body).toEqual({ messages: [{ role: 'user', content: 'Q' }], tier: 'auto' });
   });
 });
 
@@ -181,7 +181,7 @@ describe('octenSearchAgent onTaskCreated', () => {
     });
     await drive(call(t, { query: 'Q', previous_task_id: 'agent-0' }, { toolCallId: 'call-7', messages: [{ role: 'user', content: 'hi' }] }));
     expect(seen).toEqual([
-      [TASK_ID, { toolCallId: 'call-7', query: 'Q', previousTaskId: 'agent-0', tier: 'low', messages: [{ role: 'user', content: 'hi' }] }],
+      [TASK_ID, { toolCallId: 'call-7', query: 'Q', previousTaskId: 'agent-0', tier: 'auto', messages: [{ role: 'user', content: 'hi' }] }],
     ]);
     expect(getsAtCallback).toBe(0);
   });

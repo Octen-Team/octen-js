@@ -238,7 +238,7 @@ A call with neither `query` nor `task_id`, or with `previous_task_id` but no `qu
 
 | Option | Values | When unset |
 |---|---|---|
-| `tier` | `'auto'`, `'low'`, `'medium'` or `'high'`; the model cannot change it | `'low'` |
+| `tier` | `'auto'`, `'low'`, `'medium'` or `'high'`; the model cannot change it | `'auto'`, as in the API: billed by actual usage |
 | `responseFormat` | `{ type: 'text' }` or `{ type: 'json_schema', schema }`, where `schema` is a JSON Schema object whose top-level `type` is `'object'` | not sent; the answer is Markdown |
 | `maxWaitSeconds` | integer 5 to 1800: how long one call waits after the task is submitted | 180 |
 | `onTaskCreated` | `(taskId, info) => void \| Promise<void>`, see [Saving the task id](#saving-the-task-id) | not called |
@@ -264,7 +264,7 @@ const laureates = octenSearchAgent({
 
 **Price.** Each task is billed by its tier: `low` $0.05, `medium` $0.20, `high` $0.50, and `auto` by actual usage (see [pricing](https://octen.ai/pricing)). Failed tasks are not billed, and checking on a task is free.
 
-**How long a call takes.** Measured on 2026-12-08 over three tasks per tier, a task took 10 to 23 seconds at `low`, 62 to 90 seconds at `medium` and 85 to 117 seconds at `high`; `auto` was not measured. With the default 180 seconds these finish within one call. A call lasts the submit (usually under a second, at most 90 seconds plus the SDK's backoff after HTTP 429) plus up to `maxWaitSeconds`, so keep that inside your platform's function time limit. Leave the model room to call again: `stepCountIs(6)` or more for `medium` and `high`, and for `auto` more steps and a larger `maxWaitSeconds`.
+**How long a call takes.** Measured on 2026-12-08 over three tasks per tier, a task took 10 to 23 seconds at `low`, 62 to 90 seconds at `medium` and 85 to 117 seconds at `high`; `auto` was not measured. With the default 180 seconds, `low`, `medium` and `high` finish within one call; set a fixed tier if you need a known price per task. A call lasts the submit (usually under a second, at most 90 seconds plus the SDK's backoff after HTTP 429) plus up to `maxWaitSeconds`, so keep that inside your platform's function time limit. Leave the model room to call again: `stepCountIs(6)` or more for `medium` and `high`, and for `auto`, the default, more steps and a larger `maxWaitSeconds`.
 
 **AI SDK timeouts.** In `ai` 6 and 7, a `timeout` number, `timeout.totalMs` or `timeout.stepMs` shorter than a call aborts the whole `generateText` or `streamText` call, and the task id is then only where `onTaskCreated` saved it. In `ai` 7, `timeout.toolMs` or `timeout.tools.<name>Ms` stops only this tool: the model gets a tool error that names the task id and can call again to keep waiting. Set it longer than a call, or each task costs an extra round.
 

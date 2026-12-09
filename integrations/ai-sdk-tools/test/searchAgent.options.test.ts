@@ -72,9 +72,9 @@ describe('octenSearchAgent options', () => {
     expect(String((err as Error).message)).toContain('0.7.0');
   });
 
-  it('defaults to tier low and a 180 s wait', () => {
+  it('defaults to tier auto and a 180 s wait', () => {
     const resolved = resolveSearchAgentOptions({ client });
-    expect(resolved.tier).toBe('low');
+    expect(resolved.tier).toBe('auto');
     expect(resolved.maxWaitMs).toBe(180_000);
     expect(resolved.responseFormat).toBeUndefined();
   });

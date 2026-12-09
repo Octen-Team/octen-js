@@ -129,7 +129,7 @@ export function resolveSearchAgentOptions(given: OctenSearchAgentOptions<SearchA
   const options = snapshot(given, OPTION_KEYS);
   const onTaskCreated = options.onTaskCreated;
   if (onTaskCreated !== undefined && typeof onTaskCreated !== 'function') invalid('onTaskCreated', 'onTaskCreated must be a function.');
-  const tier = oneOf(options.tier, SEARCH_AGENT_TIERS, 'tier') ?? 'low';
+  const tier = oneOf(options.tier, SEARCH_AGENT_TIERS, 'tier') ?? 'auto';
   const maxWaitMs = (intIn(options.maxWaitSeconds, 5, 1800, 'maxWaitSeconds') ?? DEFAULT_MAX_WAIT_SECONDS) * 1000;
   const responseFormat = checkResponseFormat(options.responseFormat);
   // A JS caller can pass a client of an SDK before 0.7.0, which has no searchAgent.
