@@ -1,13 +1,15 @@
 // Version-matrix scenarios. Runs inside a temp project that installed the packed tarball,
-// @octen.ai/sdk, ai and zod (see scripts/matrix.sh). Usage: node run.mjs <search-fixture.json> <extract-fixture.json>
+// @octen.ai/sdk, ai and zod (see scripts/matrix.sh).
+// Usage: node run.mjs <search-fixture.json> <extract-fixture.json> <search-agent-fixture-dir>
 import { readFileSync } from 'node:fs';
 import * as ai from 'ai';
 import * as aiTest from 'ai/test';
 import { Octen, OctenAuthenticationError } from '@octen.ai/sdk';
-import { octenDesignSearch, octenExtract, octenImageSearch, octenWebSearch } from '@octen.ai/ai-sdk-tools';
+import { octenDesignSearch, octenExtract, octenImageSearch, octenSearchAgent, octenWebSearch } from '@octen.ai/ai-sdk-tools';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const extractFixture = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+const agentFixture = (name) => JSON.parse(readFileSync(`${process.argv[4]}/${name}.json`, 'utf8')).body;
 const installed = (name) =>
   JSON.parse(readFileSync(new URL(`./node_modules/${name}/package.json`, import.meta.url), 'utf8')).version;
 const FINAL_TEXT = 'Answer based on the search results.';
@@ -410,6 +412,119 @@ async function extractCall(failures) {
   check(failures, fedPage?.full_content === page.full_content, `extract full_content fed ${JSON.stringify(fedPage?.full_content)}`);
 }
 
+// Search Agent: a fake API whose POST returns the recorded submit and whose GET returns `get` (a fixture body,
+// or 'hang' to wait for the request's signal). Real timers: the first status check comes 3 s after the submit.
+function agentApi(get) {
+  const calls = [];
+  let markPosted;
+  const posted = new Promise((resolve) => (markPosted = resolve));
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  const fetch = async (url, init) => {
+    const method = init?.method ?? 'GET';
+    calls.push(method);
+    if (method === 'POST') {
+      markPosted();
+      return json(agentFixture('submit'));
+    }
+    if (get !== 'hang') return json(get);
+    return new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      const fail = () => reject(signal?.reason ?? new DOMException('aborted', 'AbortError'));
+      if (signal?.aborted) fail();
+      else signal?.addEventListener('abort', fail, { once: true });
+    });
+  };
+  return { client: new Octen({ apiKey: 'test-key', fetch, maxRetries: 0 }), calls, posted };
+}
+
+function agentModel(input) {
+  const prompts = [];
+  const call = { type: 'tool-call', toolCallId: 'call-a', toolName: 'research', input: JSON.stringify(input) };
+  const model = new Mock({
+    doGenerate: async (options) => {
+      prompts.push(options);
+      return prompts.length === 1
+        ? { content: [call], finishReason: finishReason('tool-calls'), usage: usage(), warnings: [] }
+        : { content: [{ type: 'text', text: FINAL_TEXT }], finishReason: finishReason('stop'), usage: usage(), warnings: [] };
+    },
+  });
+  return { model, prompts };
+}
+
+// The all-nullable schema the model gets, a null-filled call through the AI SDK, and an abort while waiting.
+async function scenarioAgent() {
+  const failures = [];
+  const done = agentFixture('get-succeeded');
+  const api = agentApi(done);
+  const created = [];
+  const onTaskCreated = (taskId, info) => created.push({ taskId, info, callsSoFar: api.calls.length });
+  const research = octenSearchAgent({ client: api.client, maxWaitSeconds: 30, onTaskCreated });
+  const m = agentModel({ query: 'q', task_id: null, previous_task_id: null });
+  await ai.generateText({ model: m.model, tools: { research }, stopWhen: stepCount(2), prompt: 'q' });
+  const schema = (m.prompts[0]?.tools ?? [])[0]?.inputSchema;
+  check(failures, Object.keys(schema?.properties ?? {}).sort().join(',') === 'previous_task_id,query,task_id', 'agent properties');
+  check(failures, JSON.stringify(schema?.required ?? []) === '[]', `agent required ${JSON.stringify(schema?.required)}`);
+  const valid = async (value) => (await ai.asSchema(research.inputSchema).validate(value)).success;
+  check(failures, (await valid({ query: null, task_id: 'agent-1', previous_task_id: null })) === true, 'agent null fields rejected');
+  check(failures, api.calls.filter((c) => c === 'POST').length === 1, `agent posts ${api.calls.join(',')}`);
+  const fed = toolResultIn(m.prompts[1]?.prompt);
+  check(failures, fed?.output?.value?.status === 'succeeded', `agent result fed ${JSON.stringify(fed?.output?.value?.status)}`);
+  check(failures, fed?.output?.value?.answer === done.choices[0].message.content, 'agent answer not fed back');
+  // What the AI SDK itself passes to execute reaches onTaskCreated, before the first status check.
+  const info = created[0]?.info;
+  check(failures, created.length === 1 && created[0].taskId === agentFixture('submit').task_id, `agent callbacks ${created.length}`);
+  check(failures, info?.toolCallId === 'call-a', `agent toolCallId ${info?.toolCallId}`);
+  check(failures, Array.isArray(info?.messages) && info.messages.length > 0, 'agent messages missing');
+  check(failures, created[0]?.callsSoFar === 1, `agent callback after ${created[0]?.callsSoFar} calls`);
+
+  // An abort while the tool sleeps before its first status check ends the call at once.
+  const waiting = agentApi('hang');
+  const controller = new AbortController();
+  const m2 = agentModel({ query: 'q' });
+  const started = Date.now();
+  const pending = ai.generateText({
+    model: m2.model,
+    tools: { research: octenSearchAgent({ client: waiting.client }) },
+    stopWhen: stepCount(2),
+    abortSignal: controller.signal,
+    prompt: 'q',
+  });
+  pending.catch(() => {});
+  await withTimeout(waiting.posted, 5000, 'waiting for the agent submit');
+  controller.abort();
+  let rejected = false;
+  try {
+    await withTimeout(pending, 5000, 'agent generateText');
+  } catch {
+    rejected = true;
+  }
+  check(failures, rejected, 'agent abort did not reject generateText');
+  check(failures, Date.now() - started < 2500, `agent abort took ${Date.now() - started} ms`);
+  check(failures, waiting.calls.join(',') === 'POST', `agent calls after abort ${waiting.calls.join(',')}`);
+  return failures;
+}
+
+// Observation only: ai 7's per-tool timeout stops the tool, and the model should get a tool error naming the task.
+async function scenarioAgentToolTimeout() {
+  if (Number(installed('ai').split('.')[0]) < 7) return 'n/a (timeout.toolMs is ai 7 only)';
+  const api = agentApi(agentFixture('get-running'));
+  const m = agentModel({ query: 'q' });
+  const research = octenSearchAgent({ client: api.client, maxWaitSeconds: 60 });
+  const result = await withTimeout(
+    ai.generateText({ model: m.model, tools: { research }, stopWhen: stepCount(2), timeout: { toolMs: 1000 }, prompt: 'q' }),
+    10000,
+    'agent toolMs generateText',
+  );
+  const part = result.steps[0]?.content?.find((p) => p.type === 'tool-error');
+  const fed = toolResultIn(m.prompts[1]?.prompt);
+  const text = typeof fed?.output?.value === 'string' ? fed.output.value : JSON.stringify(fed?.output?.value);
+  const taskId = agentFixture('submit').task_id;
+  const posts = api.calls.filter((c) => c === 'POST').length;
+  const token =
+    part === undefined ? 'no-tool-error' : !text?.includes(taskId) ? 'tool-error/no-task_id' : posts !== 1 ? 'tool-error/resubmitted' : 'tool-error/task_id';
+  return `${token} (part.error ${describeErr(part?.error)}; posts ${posts}; fed ${JSON.stringify(text)?.slice(0, 200)})`;
+}
+
 // Observation only: what generateText does after a tool-call step when stopWhen is not set.
 async function scenarioD() {
   const s = setup(200);
@@ -446,4 +561,7 @@ for (const [kind, label] of [[401, 'error-behavior'], ['conn', 'conn-error-behav
   console.log(`stream-${label}: ${await observe(scenarioCStream(kind))}`);
 }
 console.log(`no-stopwhen: ${await observe(scenarioD())}`);
-process.exitCode = a.length === 0 && b.length === 0 && schemaFailures.length === 0 ? 0 : 1;
+const agent = await attempt(scenarioAgent);
+console.log(`agent: ${agent.length === 0 ? 'PASS' : `FAIL ${agent.join('; ')}`}`);
+console.log(`agent-tool-timeout: ${await observe(scenarioAgentToolTimeout())}`);
+process.exitCode = a.length === 0 && b.length === 0 && schemaFailures.length === 0 && agent.length === 0 ? 0 : 1;

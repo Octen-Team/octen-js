@@ -1,13 +1,14 @@
 # @octen.ai/ai-sdk-tools
 
-[Octen](https://docs.octen.ai) search tools for the [Vercel AI SDK](https://ai-sdk.dev). Give a model web search (standard or Premier), news, company and people lookup, place search, official-page lookup, image search, design reference search and page reading by URL with one function call each. Built on [`@octen.ai/sdk`](https://github.com/Octen-Team/octen-js).
+[Octen](https://docs.octen.ai) search tools for the [Vercel AI SDK](https://ai-sdk.dev). Give a model web search (standard or Premier), news, company and people lookup, place search, official-page lookup, image search, design reference search, page reading by URL and multi-step research with a cited answer, with one function call each. Built on [`@octen.ai/sdk`](https://github.com/Octen-Team/octen-js).
 
 - [Install](#install)
 - [Quick start](#quick-start)
-- [The ten tools](#the-ten-tools)
+- [The eleven tools](#the-eleven-tools)
 - [Extract](#extract)
 - [Image Search](#image-search)
 - [Design Search](#design-search)
+- [Search Agent](#search-agent)
 - [Options and precedence](#options-and-precedence)
 - [What the model sees](#what-the-model-sees)
 - [Errors and cancellation](#errors-and-cancellation)
@@ -47,7 +48,7 @@ Any AI SDK provider works the same way: only the `model` line changes. `stopWhen
 
 `octenWebSearch()` reads `OCTEN_API_KEY` when it is called, not when the package is imported. If no key is set, the call throws the same error the SDK's `Octen` constructor throws.
 
-## The ten tools
+## The eleven tools
 
 Each factory returns an AI SDK `Tool`. Pass any of them under any name in `tools`.
 
@@ -63,10 +64,11 @@ Each factory returns an AI SDK `Tool`. Pass any of them under any name in `tools
 | `octenExtract(options?)` | `POST /extract` | `urls`, optional `query` |
 | `octenImageSearch(options?)` | `POST /image-search` | exactly one of `query` or `image_url`, optional `include_domains`, `exclude_domains` |
 | `octenDesignSearch(options?)` | `POST /design-search` | `query`, `group_id` or both |
+| `octenSearchAgent(options?)` | `POST /v1/agent`, then `GET /v1/agent/{task_id}` | `query`, or `task_id` to keep waiting, optional `previous_task_id` |
 
-- **Web** is general search. **Web Search Premier** takes the same parameters and returns the same shape, but uses deeper retrieval and reranking so the page that holds the answer ranks higher; use it for a specific fact, a niche document or a page that is hard to find, and Web for low-latency lookups. **Broad** splits a multi-part question into sub-queries and runs them in parallel. **News** returns recent articles plus storylines. **Business** returns company and person cards plus sources. **Place** finds shops, restaurants and services with address, rating and opening hours. **Pulse** finds the official page for a site, product or document. **Extract** reads pages the model already has URLs for and returns their clean content; see [Extract](#extract). **Image Search** finds images by a text query or by a reference image URL; see [Image Search](#image-search). **Design Search** finds design references (screenshots of web pages, page sections, app screens and slides, with their design values); see [Design Search](#design-search).
+- **Web** is general search. **Web Search Premier** takes the same parameters and returns the same shape, but uses deeper retrieval and reranking so the page that holds the answer ranks higher; use it for a specific fact, a niche document or a page that is hard to find, and Web for low-latency lookups. **Broad** splits a multi-part question into sub-queries and runs them in parallel. **News** returns recent articles plus storylines. **Business** returns company and person cards plus sources. **Place** finds shops, restaurants and services with address, rating and opening hours. **Pulse** finds the official page for a site, product or document. **Extract** reads pages the model already has URLs for and returns their clean content; see [Extract](#extract). **Image Search** finds images by a text query or by a reference image URL; see [Image Search](#image-search). **Design Search** finds design references (screenshots of web pages, page sections, app screens and slides, with their design values); see [Design Search](#design-search). **Search Agent** researches a question over several searches and pages and returns an answer with its sources; see [Search Agent](#search-agent).
 - `time_range` is `day`, `week`, `month` or `year`. The model may also send `null` or leave it out, which means no time filter.
-- The model only ever supplies `query` (and `time_range` for Web, Web Search Premier and News; `urls` and an optional `query` for Extract; `query` or `image_url` and the two domain filters for Image Search; `query` and `group_id` for Design Search). Everything else is fixed by the tool or by you through `defaults` (named options for Extract, Image Search and Design Search), so the model has fewer decisions to get wrong.
+- The model only ever supplies `query` (and `time_range` for Web, Web Search Premier and News; `urls` and an optional `query` for Extract; `query` or `image_url` and the two domain filters for Image Search; `query` and `group_id` for Design Search; `query`, `task_id` and `previous_task_id` for Search Agent). Everything else is fixed by the tool or by you through `defaults` (named options for Extract, Image Search, Design Search and Search Agent), so the model has fewer decisions to get wrong.
 - Place does not take a location from the model. Either put the area in the query ("coffee near Shibuya, Tokyo"), or pin a location with `defaults`.
 
 Everything that changes how much a call returns or costs, such as `count`, `highlight`, `full_content` or `result_type`, is yours to set. For example, a Web Search Premier tool restricted to a few sources:
@@ -207,9 +209,104 @@ A key the table does not list, at the top level or inside `images` and `webSearc
 - **The `webSearch` options apply to the web results only**; they do not filter the images. The domain, language and time filters are therefore yours to set, not the model's.
 - **Size.** With the API defaults each image carries its design values and up to 5000 tokens of snippet code, and all of it goes into the model's context. Lower `images.snippet.maxTokens`, or turn snippets or design values off, if the model does not need them. The default description stops mentioning design values, code or web results when you turn them off.
 
+## Search Agent
+
+`octenSearchAgent` hands a research question to the Octen Search Agent, which runs several searches, reads pages and returns an answer with its sources. A task takes from a few seconds to a few minutes, so the tool submits it and then waits inside the same tool call, returning the answer when it is ready. If the task is still running when the wait ends, the tool returns its `task_id`, and the model calls the tool again with that `task_id` to keep waiting. Waiting is free; only a submit starts a billed task.
+
+```ts
+import { generateText, stepCountIs } from 'ai';
+import { anthropic } from '@ai-sdk/anthropic';
+import { octenSearchAgent } from '@octen.ai/ai-sdk-tools';
+
+// One call waits up to 180 s; a longer task comes back with a task_id the model uses to keep waiting.
+const { text: report } = await generateText({
+  model: anthropic('claude-opus-5-5'),
+  tools: { research: octenSearchAgent({ tier: 'medium' }) },
+  stopWhen: stepCountIs(6),
+  prompt: 'Compare the battery warranties of the three best-selling electric cars in Europe this year. Cite your sources.',
+});
+console.log(report);
+```
+
+The model sends one of these, as `null`-able fields where a blank string counts as missing:
+
+- `query`: a new question. Each call with `query` and no `task_id` starts a new, billed task.
+- `task_id`: keep waiting for an earlier task. When `task_id` is set, a `query` or `previous_task_id` in the same call is ignored and listed in the result's `ignored` field, so a model that repeats the question while it waits does not start a second task. If that task has already finished, the result's `note` tells the model that the result belongs to the earlier task and how to ask a new question instead.
+- `previous_task_id` with `query`: a follow-up question on a task that succeeded.
+
+A call with neither `query` nor `task_id`, or with `previous_task_id` but no `query`, throws `OctenValidationError` without a request.
+
+| Option | Values | When unset |
+|---|---|---|
+| `tier` | `'auto'`, `'low'`, `'medium'` or `'high'`; the model cannot change it | `'auto'`, as in the API: billed by actual usage |
+| `responseFormat` | `{ type: 'text' }` or `{ type: 'json_schema', schema }`, where `schema` is a JSON Schema object whose top-level `type` is `'object'` | not sent; the answer is Markdown |
+| `maxWaitSeconds` | integer 5 to 1800: how long one call waits after the task is submitted | 180 |
+| `onTaskCreated` | `(taskId, info) => void \| Promise<void>`, see [Saving the task id](#saving-the-task-id) | not called |
+
+`client`, `apiKey`, `baseURL`, `maxRetries` and `description` work as for the other tools. `timeout` is not accepted, as an option or in effect: the tool sets the timeout of each request itself (90 seconds for the submit, at most 15 seconds for each status check), so a `client` you pass keeps its other settings but not its timeout. Every option is checked when the tool is built, and an unknown option, a `responseFormat` the API would refuse (no `type`, `json_schema` without a `schema`, a schema that holds `NaN`, `Infinity` or an `undefined` array item), or a client from `@octen.ai/sdk` before 0.7.0 throws `OctenValidationError`. The schema is copied then, so changing your object later does not change the requests.
+
+```ts
+import { octenSearchAgent } from '@octen.ai/ai-sdk-tools';
+
+// The answer is a JSON string that matches the schema; parse it after the call.
+const laureates = octenSearchAgent({
+  maxWaitSeconds: 120,
+  responseFormat: {
+    type: 'json_schema',
+    schema: {
+      type: 'object',
+      properties: { laureates: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } } } },
+      required: ['laureates'],
+    },
+  },
+});
+```
+
+**Price.** Each task is billed by its tier: `low` $0.05, `medium` $0.20, `high` $0.50, and `auto` by actual usage (see [pricing](https://octen.ai/pricing)). Failed tasks are not billed, and checking on a task is free.
+
+**How long a call takes.** Measured on 2026-12-08 over three tasks per tier, a task took 10 to 23 seconds at `low`, 62 to 90 seconds at `medium` and 85 to 117 seconds at `high`; `auto` was measured once, on 2026-12-09: that task took 19 seconds and was billed $0.014, which says little about other questions. With the default 180 seconds, `low`, `medium` and `high` finish within one call; set a fixed tier if you need a known price per task. A call lasts the submit (usually under a second; each attempt may take up to 90 seconds, and the SDK tries again after HTTP 429 with a backoff, so `maxRetries` attempts can add up) plus up to `maxWaitSeconds`, so keep that inside your platform's function time limit. Leave the model room to call again: `stepCountIs(6)` or more for `medium` and `high`, and for `auto`, the default, more steps and a larger `maxWaitSeconds`.
+
+**AI SDK timeouts.** In `ai` 6 and 7, a `timeout` number, `timeout.totalMs` or `timeout.stepMs` shorter than a call aborts the whole `generateText` or `streamText` call, and the task id is then only where `onTaskCreated` saved it. In `ai` 7, `timeout.toolMs` or `timeout.tools.<name>Ms` stops only this tool: once the task was submitted, the model gets a tool error that names the task id and can call again to keep waiting. If it fires during the submit, the task may already exist but has no id yet, and the error says not to retry automatically. Set it longer than a call, or each task costs an extra round.
+
+**Results.** `status` tells the shapes apart:
+
+| `status` | Fields |
+|---|---|
+| `succeeded` | `answer` (as the agent wrote it; with `json_schema` a JSON string), `sources` (`{ title?, url }`, in the order the answer cites them, each URL once), `tier`, `billed_tier`, `cost`, `stop_reason`, `request_id` and a `note`. With `stop_reason` `budget_reached` or `time_limit_reached` the note says the answer may be incomplete. |
+| `queued`, `running` | The wait ended first: `task_id`, `tier`, `waited_seconds`, `last_error` when the last status check failed, and `next`, which tells the model to call again with `task_id`. |
+| `unknown` | Like `running`, for a call that continued a task and never read its status. |
+| `failed` | `error` with `code` and `message`; failed tasks are not billed. |
+| `cancelled` | `cost` when reported. |
+| `unrecognized` | A status this version of the tool does not know, in `raw_status`; the model is told to report it rather than call again at once. |
+
+Every result carries `task_id`. The answer goes into the model's context as it is, so a long report uses many tokens.
+
+### Saving the task id
+
+`onTaskCreated(taskId, info)` is called once, as soon as a task is submitted. `info` holds `toolCallId`, `query`, `previousTaskId`, `tier` and the AI SDK's `messages`. The tool does not wait for the callback, and an error it throws or a promise it rejects is ignored, so catch and log errors yourself. Use it to store the task id with the conversation: an abort does not cancel the task, which keeps running and is billed, so a stored id is how you get the result back. Build the tool inside your request handler so the callback knows which user and conversation it serves. On a serverless platform the function can stop as soon as the response is sent, so hand the write to the platform's `waitUntil` or its equivalent.
+
+```ts
+import { octenSearchAgent } from '@octen.ai/ai-sdk-tools';
+
+// Inside your request handler. saveAgentTask is your own database write; waitUntil comes from your
+// platform (for example @vercel/functions) and keeps the function alive until the write finishes.
+const research = octenSearchAgent({
+  tier: 'medium',
+  onTaskCreated: (taskId, { toolCallId }) => {
+    waitUntil(saveAgentTask({ taskId, toolCallId, conversationId }).catch((err) => console.error('Saving the task id failed', err)));
+  },
+});
+```
+
+Read a saved task later with `client.searchAgent.get(taskId)` from `@octen.ai/sdk`, or give the id back to the model as `task_id`. Any task id works with the API key that created it, whoever passes it in: if your app shares one key among its users and lets an id reach the model from a user or a page, check that the id belongs to that user before the tool runs.
+
+### Search Agent errors
+
+The tool never resubmits on its own. A failed submit is thrown as the SDK's error class, with advice added to the message. When the API answered with a 4xx error in Octen's error format, other than 408, no task was created. On any other reply, or none (a timeout, a dropped connection, an abort during the submit, or a reply the SDK could not read), the task may have been created and billed, and the message says so and tells the model not to retry automatically. The API limits how many tasks one account can have in progress; that limit is shared by all users of your app, and the message for that HTTP 429 says so. Once a task exists, every error carries its task id, and a model that gets one is told to call again with `task_id` rather than resubmit. A status check that fails with a network error, a timeout, HTTP 408, 429 or 5xx is retried until the wait ends, no sooner than the `Retry-After` of an HTTP 429; any other error ends the call. Only the API's "task not found or expired" reply tells the model the task is gone and a new one may be submitted.
+
 ## Options and precedence
 
-Every search factory takes the same options; Extract, Image Search and Design Search take the same client options and `description`, and their own options in place of `defaults` (see [Extract](#extract), [Image Search](#image-search) and [Design Search](#design-search)):
+Every search factory takes the same options; Extract, Image Search and Design Search take the same client options and `description`, and their own options in place of `defaults` (see [Extract](#extract), [Image Search](#image-search) and [Design Search](#design-search)). Search Agent takes the same client options except `timeout` (see [Search Agent](#search-agent)):
 
 ```ts
 import { Octen } from '@octen.ai/sdk';
@@ -299,24 +396,25 @@ A "web result" below has `title`, `url`, `highlight`, `time_published` and `full
 
 ## Errors and cancellation
 
-When a call fails, the tool throws the SDK's error as it is. It is not caught, wrapped or turned into a plain object; the one exception is Image Search, which replaces the message and body of an API error on a call by `image_url` (see [Image Search](#image-search)). These are the classes from `@octen.ai/sdk`: every one extends `OctenError`, and API errors (`OctenAPIError` and its subclasses such as `OctenAuthenticationError` and `OctenRateLimitError`) carry `status` and `requestId`. Quote `requestId` when you contact support. The one error that does not come from the SDK is a plain `Error` naming the field, thrown when a list in the response is neither an array nor missing, so a malformed reply never looks like "no results". Extract, Image Search and Design Search also throw the SDK's `OctenValidationError` themselves: when one is built with an option out of range, and when `execute` gets input that breaks its rule (more URLs than `maxUrls` or none; not exactly one of `query` and `image_url`; neither `query` nor `group_id`). Neither case sends a request.
+When a call fails, the tool throws the SDK's error as it is. It is not caught, wrapped or turned into a plain object; the exceptions are Image Search, which replaces the message and body of an API error on a call by `image_url` (see [Image Search](#image-search)), and Search Agent, which adds advice to the message and keeps the class (see [Search Agent errors](#search-agent-errors)). These are the classes from `@octen.ai/sdk`: every one extends `OctenError`, and API errors (`OctenAPIError` and its subclasses such as `OctenAuthenticationError` and `OctenRateLimitError`) carry `status` and `requestId`. Check them with `isOctenError` and `status` rather than `instanceof`: if your app depends on a different `@octen.ai/sdk` version than the tools, npm installs two copies, and an error from the tools' copy fails `instanceof` against your copy's classes. Quote `requestId` when you contact support. Errors that do not come from the SDK are plain `Error`s: one naming the field, thrown when a list in the response is neither an array nor missing, so a malformed reply never looks like "no results"; and, for Search Agent, one for a submit reply without a task id, or for an error from a custom client. Extract, Image Search and Design Search also throw the SDK's `OctenValidationError` themselves: when one is built with an option out of range, and when `execute` gets input that breaks its rule (more URLs than `maxUrls` or none; not exactly one of `query` and `image_url`; neither `query` nor `group_id`). Neither case sends a request.
 
 ```ts
-import { OctenAPIError, OctenError } from '@octen.ai/sdk';
+import { OctenAPIError, isOctenError } from '@octen.ai/sdk';
 
 // Use this wherever you catch an error that came out of a tool call.
 function describeError(err: unknown): string {
-  if (err instanceof OctenAPIError) {
-    return `Octen API error ${err.status} (request ${err.requestId}): ${err.message}`;
+  if (isOctenError(err) && 'status' in err) {
+    const api = err as OctenAPIError;
+    return `Octen API error ${api.status} (request ${api.requestId}): ${api.message}`;
   }
-  if (err instanceof OctenError) {
+  if (isOctenError(err)) {
     return `${err.name}: ${err.message}`; // timeout, connection, abort or validation error
   }
   throw err;
 }
 ```
 
-**Cancellation.** Each tool forwards the `abortSignal` it receives from the AI SDK to the SDK as `signal`. Aborting that signal cancels the in-flight search request, the SDK stops retrying, and the tool throws `OctenAbortError`. `generateText` and `streamText` both take an `abortSignal` option. An abort makes `generateText` reject (see [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error)), so catch it:
+**Cancellation.** Each tool forwards the `abortSignal` it receives from the AI SDK to the SDK as `signal`. Aborting that signal cancels the in-flight search request, the SDK stops retrying, and the tool throws `OctenAbortError`. For Search Agent, the abort ends the wait but not the task, which keeps running and is billed; the error names its task id (see [Saving the task id](#saving-the-task-id)). `generateText` and `streamText` both take an `abortSignal` option. An abort makes `generateText` reject (see [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error)), so catch it:
 
 ```ts
 import { generateText, stepCountIs } from 'ai';
@@ -372,7 +470,7 @@ Because API and connection errors do not reject the call, a problem such as a wr
 ```ts
 import { generateText, stepCountIs } from 'ai';
 import { anthropic } from '@ai-sdk/anthropic';
-import { OctenAPIError, OctenError } from '@octen.ai/sdk';
+import { OctenAPIError, isOctenError } from '@octen.ai/sdk';
 import { octenWebSearch } from '@octen.ai/ai-sdk-tools';
 
 const result = await generateText({
@@ -382,9 +480,10 @@ const result = await generateText({
   prompt: 'What changed in the latest Node.js LTS release?',
 });
 for (const part of result.steps.flatMap((step) => step.content)) {
-  if (part.type === 'tool-error' && part.error instanceof OctenError) {
-    const api = part.error instanceof OctenAPIError ? ` (status ${part.error.status}, request ${part.error.requestId})` : '';
-    console.error(`${part.toolName} failed: ${part.error.name}: ${part.error.message}${api}`);
+  if (part.type === 'tool-error' && isOctenError(part.error)) {
+    const err = part.error as OctenAPIError;
+    const api = 'status' in err ? ` (status ${err.status}, request ${err.requestId})` : '';
+    console.error(`${part.toolName} failed: ${err.name}: ${err.message}${api}`);
   }
 }
 ```
@@ -413,6 +512,8 @@ const strict = octenWebSearch({ maxRetries: 0 });
 
 Extract is billed per successful URL, so in the first case a retry can bill again every URL that succeeded on the first attempt, up to `maxUrls` URLs, at the `advanced` rate if you set `mode: 'advanced'`.
 
+**Search Agent submits are not retried once the request was sent.** The SDK retries a submit only on HTTP 429 and on a network error before the request left, and the tool never resubmits; status checks are retried as described in Search Agent errors. See [Search Agent errors](#search-agent-errors).
+
 Keep in mind that each tool call the model makes is a separate Octen request, and a single step can contain several tool calls. `stopWhen` limits the number of steps, not the number of billed searches.
 
 ## Supported versions
@@ -421,21 +522,21 @@ Keep in mind that each tool call the model makes is a separate Octen request, an
 |---|---|
 | `ai` | `^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0` |
 | `zod` | `^3.25.76 \|\| ^4.1.8` |
-| `@octen.ai/sdk` | `^0.3.0 \|\| ^0.4.0 \|\| ^0.5.0 \|\| ^0.6.0`, a dependency installed with the tools; 0.3.0 is the first release with Extract (Image Search and Design Search came in 0.2.0) |
+| `@octen.ai/sdk` | `^0.7.0`, a dependency installed with the tools; 0.7.0 is the first release with Search Agent. If your app depends on `@octen.ai/sdk` directly, use `^0.7.0` there too, so both share one copy |
 | Node | 20 or newer for the ESM build; 20.19+ or 22.12+ to load it with `require()` together with `ai` 7 |
 
 `ai` 7 is published as ESM only, so loading this package through `require()` (CommonJS) together with `ai` 7 needs Node 20.19 or later, or Node 22.12 or later: older Node versions cannot `require()` an ES module and fail with `ERR_REQUIRE_ESM`. Measured on 2026-11-18 with `@octen.ai/ai-sdk-tools` 0.1.0 and `ai` 7.0.176: Node 20.18.3 and 22.11.0 fail, Node 20.19.0 and 22.12.0 work. The ESM build works on Node 20 and later.
 
-The package declares `ai` and `zod` as peer dependency ranges. A version matrix (`scripts/matrix.sh` in the repository) checks them; on 2026-11-23, for version 0.3.1 with `@octen.ai/sdk` 0.3.0, it passed for exactly these eight combinations:
+The package declares `ai` and `zod` as peer dependency ranges. A version matrix (`scripts/matrix.sh` in the repository) checks them; on 2026-12-09, for version 0.5.0 with `@octen.ai/sdk` 0.7.0, it passed for exactly these eight combinations:
 
 | `ai` | `zod` | Node |
 |---|---|---|
 | 5.0.291 | 3.25.76, 4.1.8 | 24.18.0 |
 | 6.0.333 | 3.25.76, 4.1.8 | 24.18.0 |
 | 7.0.176 | 3.25.76, 4.1.8 | 24.18.0 |
-| 7.0.179 | 4.6.7 | 20.20.2, 24.18.0 |
+| 7.1.3 | 4.6.7 | 20.20.2, 24.18.0 |
 
-`ai` 5 and 6 were run on Node 24 only, `zod` 4.6.7 only with `ai` 7.0.179, and Node 20 only with `ai` 7.0.179 and `zod` 4.6.7. For each combination the matrix drives `generateText` and `streamText` with the AI SDK's mock model through a search and an answer, checks the JSON schema the model is given (`query` required, `time_range` optional and removed when pinned) and that `time_range: null` passes the AI SDK's input check, checks that an Extract call over its URL cap sends no request and that the model gets the cap in the error, checks the same for Image Search and Design Search calls that break their input rule, records how the failures described under [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error) surface, loads the package through `require`, and type-checks a project that uses all ten tools with TypeScript 6.0.3, `strict` and `skipLibCheck: false`. With `skipLibCheck: false` you also need `@types/json-schema`, because the AI SDK's own declarations import `json-schema`.
+`ai` 5 and 6 were run on Node 24 only, `zod` 4.6.7 only with `ai` 7.1.3, and Node 20 only with `ai` 7.1.3 and `zod` 4.6.7. For each combination the matrix drives `generateText` and `streamText` with the AI SDK's mock model through a search and an answer, checks the JSON schema the model is given (`query` required, `time_range` optional and removed when pinned) and that `time_range: null` passes the AI SDK's input check, checks that an Extract call over its URL cap sends no request and that the model gets the cap in the error, checks the same for Image Search and Design Search calls that break their input rule, runs a Search Agent call with `null` fields through the AI SDK and an abort while it waits, checks in `ai` 7 that a `timeout.toolMs` stop gives the model a tool error naming the task id, records how the failures described under [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error) surface, loads the package through `require`, and type-checks a project that uses all eleven tools with TypeScript 6.0.3, `strict` and `skipLibCheck: false`. With `skipLibCheck: false` you also need `@types/json-schema`, because the AI SDK's own declarations import `json-schema`.
 
 The public types do not mention zod, so whether you use zod 3 or 4 does not affect your type checking. `ai` 4 is not supported: it uses `parameters` where this package uses the `inputSchema` form of `tool()`.
 

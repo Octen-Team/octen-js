@@ -9,6 +9,7 @@ import {
   octenNewsSearch,
   octenPlaceSearch,
   octenPulseSearch,
+  octenSearchAgent,
   octenWebSearch,
   octenWebSearchPremier,
 } from '../src/index.js';
@@ -25,10 +26,11 @@ const FACTORIES = {
   octenExtract,
   octenImageSearch,
   octenDesignSearch,
+  octenSearchAgent,
 };
 
 describe('public entry point', () => {
-  it('exports exactly the ten factories at runtime', async () => {
+  it('exports exactly the eleven factories at runtime', async () => {
     const mod = await import('../src/index.js');
     expect(Object.keys(mod).sort()).toEqual(Object.keys(FACTORIES).sort());
   });
@@ -49,10 +51,11 @@ describe('factory-time validation', () => {
   });
 
   it.each(Object.entries(FACTORIES))('%s throws OctenValidationError for client plus apiKey', (_name, factory) => {
-    const options = { client: new Octen({ apiKey: 'k' }), apiKey: 'k' } as unknown as Parameters<typeof factory>[0];
+    // The factories' option types differ (Search Agent takes no timeout), so call through a plain signature.
+    const build = factory as (options: unknown) => unknown;
     let err: unknown;
     try {
-      factory(options);
+      build({ client: new Octen({ apiKey: 'k' }), apiKey: 'k' });
     } catch (e) {
       err = e;
     }

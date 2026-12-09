@@ -10,10 +10,16 @@ import {
   octenImageSearch,
   octenNewsSearch,
   octenPlaceSearch,
+  octenSearchAgent,
   octenWebSearch,
   octenWebSearchPremier,
 } from '@octen.ai/ai-sdk-tools';
-import { Octen, OctenAPIError, OctenError } from '@octen.ai/sdk';
+import { Octen, OctenAPIError, isOctenError } from '@octen.ai/sdk';
+
+// Stand-ins for the app's own code that the Search Agent examples call.
+declare const conversationId: string;
+declare function saveAgentTask(row: { taskId: string; toolCallId: string; conversationId: string }): Promise<void>;
+declare function waitUntil(promise: Promise<unknown>): void;
 
 export async function quickStart(): Promise<void> {
   const { text } = await generateText({
@@ -78,6 +84,43 @@ export async function designSearchTool(): Promise<void> {
   console.log(ideas);
 }
 
+export async function searchAgentTool(): Promise<void> {
+  // One call waits up to 180 s; a longer task comes back with a task_id the model uses to keep waiting.
+  const { text: report } = await generateText({
+    model: anthropic('claude-opus-5-5'),
+    tools: { research: octenSearchAgent({ tier: 'medium' }) },
+    stopWhen: stepCountIs(6),
+    prompt: 'Compare the battery warranties of the three best-selling electric cars in Europe this year. Cite your sources.',
+  });
+  console.log(report);
+}
+
+export async function searchAgentJsonSchema(): Promise<void> {
+  // The answer is a JSON string that matches the schema; parse it after the call.
+  const laureates = octenSearchAgent({
+    maxWaitSeconds: 120,
+    responseFormat: {
+      type: 'json_schema',
+      schema: {
+        type: 'object',
+        properties: { laureates: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' } } } } },
+        required: ['laureates'],
+      },
+    },
+  });
+}
+
+export async function searchAgentTaskCreated(): Promise<void> {
+  // Inside your request handler. saveAgentTask is your own database write; waitUntil comes from your
+  // platform (for example @vercel/functions) and keeps the function alive until the write finishes.
+  const research = octenSearchAgent({
+    tier: 'medium',
+    onTaskCreated: (taskId, { toolCallId }) => {
+      waitUntil(saveAgentTask({ taskId, toolCallId, conversationId }).catch((err) => console.error('Saving the task id failed', err)));
+    },
+  });
+}
+
 export async function optionsAndPrecedence(): Promise<void> {
   // Reuse one client for several tools. `client` cannot be combined with apiKey, baseURL, timeout or maxRetries.
   const client = new Octen({ apiKey: process.env.OCTEN_API_KEY, timeout: 20_000 });
@@ -115,10 +158,11 @@ export async function topLevelMerge(): Promise<void> {
 export async function describeError(): Promise<void> {
   // Use this wherever you catch an error that came out of a tool call.
   function describeError(err: unknown): string {
-    if (err instanceof OctenAPIError) {
-      return `Octen API error ${err.status} (request ${err.requestId}): ${err.message}`;
+    if (isOctenError(err) && 'status' in err) {
+      const api = err as OctenAPIError;
+      return `Octen API error ${api.status} (request ${api.requestId}): ${api.message}`;
     }
-    if (err instanceof OctenError) {
+    if (isOctenError(err)) {
       return `${err.name}: ${err.message}`; // timeout, connection, abort or validation error
     }
     throw err;
@@ -165,9 +209,10 @@ export async function toolErrors(): Promise<void> {
     prompt: 'What changed in the latest Node.js LTS release?',
   });
   for (const part of result.steps.flatMap((step) => step.content)) {
-    if (part.type === 'tool-error' && part.error instanceof OctenError) {
-      const api = part.error instanceof OctenAPIError ? ` (status ${part.error.status}, request ${part.error.requestId})` : '';
-      console.error(`${part.toolName} failed: ${part.error.name}: ${part.error.message}${api}`);
+    if (part.type === 'tool-error' && isOctenError(part.error)) {
+      const err = part.error as OctenAPIError;
+      const api = 'status' in err ? ` (status ${err.status}, request ${err.requestId})` : '';
+      console.error(`${part.toolName} failed: ${err.name}: ${err.message}${api}`);
     }
   }
 }
