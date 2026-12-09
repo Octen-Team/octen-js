@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { octenSearchAgent } from '../../src/index.js';
 import type { SearchAgentToolResult } from '../../src/index.js';
 
-// Billed Search Agent tasks against production, about $0.7 per run; set OCTEN_LIVE_SEARCH_AGENT=1 to run them.
+// Billed Search Agent tasks against production, about $0.6 plus the auto task per run; set OCTEN_LIVE_SEARCH_AGENT=1 to run them.
 const enabled = process.env['OCTEN_LIVE_SEARCH_AGENT'] === '1';
 const apiKey = process.env['OCTEN_API_KEY'];
 const TIMEOUT = 300_000;
@@ -130,10 +130,10 @@ describe.skipIf(!enabled)('live: Search Agent against production', () => {
   });
 });
 
-// Models from three families through Octen's gateway. maxWaitSeconds 5 forces the model to continue with task_id.
+// Models from two families through Octen's gateway. maxWaitSeconds 5 forces the model to continue with task_id.
+// Gemini is left out: through the chat endpoint, its second request fails for any tool (missing thought_signature).
 const MODELS: [string, () => LanguageModel][] = [
   ['openai/gpt-5.4', () => createOpenAI({ baseURL: 'https://api.octen.ai/v1', apiKey: apiKey ?? '' }).chat('openai/gpt-5.4')],
-  ['google/gemini-3.8-flash', () => createOpenAI({ baseURL: 'https://api.octen.ai/v1', apiKey: apiKey ?? '' }).chat('google/gemini-3.8-flash')],
   ['anthropic/claude-sonnet-5.5', () => createAnthropic({ baseURL: 'https://api.octen.ai/v1', apiKey: apiKey ?? '' })('anthropic/claude-sonnet-5.5')],
 ];
 
