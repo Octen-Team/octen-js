@@ -26,6 +26,7 @@ describe('octenSearchAgent options', () => {
     const err = thrown(() => octenSearchAgent({ apiKey: 'k', timeout: 1000 } as unknown as OctenSearchAgentOptions));
     expect(err).toBeInstanceOf(OctenValidationError);
     expect((err as OctenValidationError).field).toBe('timeout');
+    expect((err as Error).message).toContain('maxWaitSeconds');
   });
 
   it('rejects an invalid tier and maxWaitSeconds', () => {

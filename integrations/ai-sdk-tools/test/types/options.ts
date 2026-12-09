@@ -25,6 +25,7 @@ import type {
   OctenExtractOptions,
   OctenImageSearchOptions,
   OctenSearchAgentOptions,
+  SearchAgentClient,
   SearchAgentInput,
   SearchAgentTaskInfo,
   SearchAgentToolResult,
@@ -235,4 +236,10 @@ export function searchAgentOptions(out: SearchAgentToolResult): string[] {
 export function searchAgentNeedsNewClient(): void {
   // @ts-expect-error the client must have searchAgent (SDK 0.7.0 or later)
   octenSearchAgent({ client: olderClient });
+}
+
+// Options built in one module from a client typed by the package, then passed to the tool elsewhere.
+export function searchAgentOptionsFromSharedModule(client: SearchAgentClient): void {
+  const options: OctenSearchAgentOptions = { client, tier: 'low' };
+  octenSearchAgent(options);
 }

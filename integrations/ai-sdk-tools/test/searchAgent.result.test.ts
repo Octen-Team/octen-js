@@ -73,7 +73,7 @@ describe('octenSearchAgent results', () => {
   });
 
   it('an ignored query on a finished task says whose result it is', async () => {
-    for (const reply of [() => respond(succeeded), () => task('failed', { error: { code: 'x', message: 'y' } })]) {
+    for (const reply of [() => respond(succeeded), () => task('failed', { error: { code: 'x', message: 'y' } }), () => task('cancelled')]) {
       const result = await resultFor(reply, { task_id: 'agent-1', query: 'A new question' });
       expect(result['ignored']).toEqual(['query']);
       const note = String(result['note']);

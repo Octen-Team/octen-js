@@ -3,7 +3,7 @@ import type { Octen } from '@octen.ai/sdk';
 import { tool } from 'ai';
 import type { ModelMessage, Tool } from 'ai';
 import { z } from 'zod';
-import { intIn, invalid, isNonBlank, objectWith, oneOf, rejectUnknown, snapshot } from '../options.js';
+import { intIn, invalid, objectWith, oneOf, rejectUnknown, snapshot } from '../options.js';
 import { MAYBE_CREATED, abortedWhileRunning, isAborted, submitError } from '../searchAgent/errors.js';
 import type { SearchAgentToolResult } from '../searchAgent/result.js';
 import { waitForTask } from '../searchAgent/wait.js';
@@ -31,7 +31,7 @@ type SearchAgentClientOptions<C extends SearchAgentClient> =
   | { client: C; apiKey?: never; baseURL?: never; maxRetries?: never; timeout?: never }
   | { client?: undefined; apiKey?: string; baseURL?: string; maxRetries?: number; timeout?: never };
 
-export type OctenSearchAgentOptions<C extends SearchAgentClient = Octen> = {
+export type OctenSearchAgentOptions<C extends SearchAgentClient = SearchAgentClient> = {
   description?: string;
   tier?: SearchAgentTier;
   responseFormat?: SearchAgentResponseFormat;
@@ -176,9 +176,10 @@ function optionalText(input: Record<string, unknown>, field: keyof SearchAgentIn
   const value = input[field];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') invalid(field, `${field} must be a string. No request was made.`);
-  if (!isNonBlank(value)) return undefined;
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
   // Ids are trimmed: a stray newline would otherwise read as an unknown task and invite a resubmit.
-  return field === 'query' ? value : value.trim();
+  return field === 'query' ? value : trimmed;
 }
 
 // task_id wins: waiting is free and a submit is billed, so a stray query must not turn a wait into a resubmit.
@@ -241,7 +242,9 @@ export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClien
           throw submitError(err);
         });
       const taskId = nonEmpty(res.task_id);
-      if (taskId === undefined) throw new Error(`Search Agent replied without a task_id (request ${res.request_id}). ${MAYBE_CREATED}`);
+      if (taskId === undefined) {
+        throw new Error(`Search Agent replied without a task_id (request ${nonEmpty(res.request_id) ?? 'unknown'}). ${MAYBE_CREATED}`);
+      }
       notify(options, taskId, {
         toolCallId,
         query: parsed.query,

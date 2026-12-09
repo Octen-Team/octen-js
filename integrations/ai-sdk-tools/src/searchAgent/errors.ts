@@ -49,8 +49,17 @@ export function submitCreatedNothing(err: unknown): boolean {
 }
 
 // Same class, status and request id as the SDK raised; only the message gains `suffix`.
+// A class that cannot be rebuilt becomes a plain Error, so the advice is never lost.
 export function withMessage(err: unknown, suffix: string): Error {
   const message = `${err instanceof Error ? err.message : String(err)} ${suffix}`;
+  try {
+    return rebuild(err, message);
+  } catch {
+    return new Error(message, { cause: err });
+  }
+}
+
+function rebuild(err: unknown, message: string): Error {
   if (!isOctenError(err)) return new Error(message, { cause: err });
   if (apiStatus(err) !== undefined) {
     const api = err as OctenAPIError & { retryAfter?: number | null };

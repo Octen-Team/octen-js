@@ -110,9 +110,9 @@ describe.skipIf(!enabled)('live: Search Agent against production', () => {
 
   it('an abort while waiting names the task, and task_id then gets the result without a new submit', { timeout: TIMEOUT }, async () => {
     const posts: string[] = [];
-    const t = octenSearchAgent({ client: countingClient(posts), tier: 'low' });
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), 4_000);
+    // Abort only once the task exists, so a slow submit cannot turn this into a submit-phase abort.
+    const t = octenSearchAgent({ client: countingClient(posts), tier: 'low', onTaskCreated: () => void setTimeout(() => controller.abort(), 2_000) });
     let taskId = '';
     try {
       await run(t, { query: QUESTION }, controller.signal);
@@ -131,7 +131,7 @@ describe.skipIf(!enabled)('live: Search Agent against production', () => {
 });
 
 // Models from two families through Octen's gateway. maxWaitSeconds 5 forces the model to continue with task_id.
-// Gemini is left out: through the chat endpoint, its second request fails for any tool (missing thought_signature).
+// Two model families are enough to show that a model submits once and then continues with task_id.
 const MODELS: [string, () => LanguageModel][] = [
   ['openai/gpt-5.4', () => createOpenAI({ baseURL: 'https://api.octen.ai/v1', apiKey: apiKey ?? '' }).chat('openai/gpt-5.4')],
   ['anthropic/claude-sonnet-5.5', () => createAnthropic({ baseURL: 'https://api.octen.ai/v1', apiKey: apiKey ?? '' })('anthropic/claude-sonnet-5.5')],

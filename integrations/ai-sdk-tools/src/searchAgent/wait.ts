@@ -82,9 +82,10 @@ async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T
   }
 }
 
-// A cut-off status check, as opposed to a reply that reports a real problem.
-function isStopped(err: unknown): boolean {
-  return !isOctenError(err) || err.name === 'OctenAbortError' || isTransient(err);
+// The status check was cut off by the deadline, as opposed to a reply or a client error.
+function isAbortLike(err: unknown, signal: AbortSignal): boolean {
+  if (err === signal.reason) return true;
+  return err instanceof Error && (err.name === 'OctenAbortError' || err.name === 'AbortError');
 }
 
 function retryAfterMs(err: unknown): number {
@@ -119,11 +120,12 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
   let status: 'queued' | 'running' | 'unknown' = opts.submitted?.status ?? 'unknown';
   let tier = opts.submitted?.tier;
   let lastError: string | undefined;
+  let polled = false;
+  const finalAt = deadline - FINAL_POLL_LEAD_MS;
   try {
     let at = opts.fresh ? start + FIRST_POLL_MS : start;
     let notBefore = 0;
     for (;;) {
-      const finalAt = deadline - FINAL_POLL_LEAD_MS;
       // A Retry-After past the wait: use up the wait, so the model does not continue straight into another 429.
       if (notBefore > deadline - MIN_REMAINING_MS) {
         await sleep(deadline - Date.now(), wait.signal);
@@ -142,13 +144,16 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
         task = await untilAborted(work, wait.signal);
       } catch (err) {
         if (isAborted(opts.signal)) throw abortedWhileRunning(taskId, opts.signal);
-        if (wait.signal.aborted && isStopped(err)) {
-          lastError ??= 'A status check was still in progress when the wait ended.';
+        if (wait.signal.aborted && isAbortLike(err, wait.signal)) {
+          if (!polled) lastError ??= 'A status check was still in progress when the wait ended.';
           break;
         }
-        if (!isTransient(err)) throw fatal(err, taskId);
+        // A task submitted seconds ago exists; a 404 then is a read that has not caught up.
+        if (!isTransient(err) && !(opts.fresh && apiStatus(err) === 404)) throw fatal(err, taskId);
         lastError = summary(err);
-        notBefore = retryAfterMs(err) === 0 ? 0 : Date.now() + retryAfterMs(err);
+        if (wait.signal.aborted) break;
+        const retryMs = retryAfterMs(err);
+        notBefore = retryMs === 0 ? 0 : Date.now() + retryMs;
       }
       if (task !== undefined) {
         const raw: unknown = isRecord(task) ? task.status : undefined;
@@ -158,6 +163,7 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
           status = raw;
           tier = nonEmpty(task.tier) ?? tier;
           lastError = undefined;
+          polled = true;
         } else {
           return shapeTask(task, taskId, raw, ctx);
         }

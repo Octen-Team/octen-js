@@ -1,4 +1,4 @@
-import { OctenAuthenticationError } from '@octen.ai/sdk';
+import { OctenAuthenticationError, OctenServerError } from '@octen.ai/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { octenSearchAgent } from '../src/tools/searchAgent.js';
 import type { OctenSearchAgentOptions, SearchAgentClient } from '../src/tools/searchAgent.js';
@@ -216,5 +216,112 @@ describe('cleanup on every exit', () => {
     const result = (await drive(call(t, { task_id: TASK_ID, query: 'Q' }))) as Record<string, unknown>;
     expect(result['status']).toBe('running');
     expect(result['ignored']).toEqual(['query']);
+  });
+});
+
+describe('final review', () => {
+  // Recorded from production on 2026-12-08 (SDK repo test/fixtures/search_agent).
+  const notFound = { http_status: 404, body: { code: 404, msg: 'Task not found or expired.', request_id: 'req-404' } };
+
+  it('a 404 right after a submit is retried, never answered with "submit again"', async () => {
+    const { api, t } = setup({ get: (_c, _i, n) => (n === 0 ? respond(notFound) : task('succeeded')) }, { maxWaitSeconds: 10 });
+    const result = (await drive(call(t, { query: 'Q' }))) as Record<string, unknown>;
+    expect(result['status']).toBe('succeeded');
+    expect(api.posts()).toHaveLength(1);
+    const { api: stuck, t: still } = setup({ get: () => respond(notFound) }, { maxWaitSeconds: 10 });
+    const pending = (await drive(call(still, { query: 'Q' }))) as Record<string, unknown>;
+    expect(pending['task_id']).toBe(TASK_ID);
+    expect(String(pending['last_error'])).toContain('404');
+    expect(JSON.stringify(pending)).not.toContain('Submit the question again');
+    expect(stuck.posts()).toHaveLength(1);
+  });
+
+  it('a last check cut off by the deadline after good checks adds no last_error', async () => {
+    const { t } = setup({ get: (_c, init, n) => (n === 0 ? task('running') : hang(init)) }, { maxWaitSeconds: 10 });
+    const result = (await drive(call(t, { task_id: TASK_ID }))) as Record<string, unknown>;
+    expect(result['status']).toBe('running');
+    expect(result['last_error']).toBeUndefined();
+  });
+
+  function clientRejectingAtDeadline(error: () => unknown) {
+    return {
+      searchAgent: {
+        create: () => Promise.reject(new Error('unused')),
+        get: (_id: string, options?: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            options?.signal?.addEventListener('abort', () => reject(error()));
+          }),
+      },
+    } as unknown as SearchAgentClient;
+  }
+
+  it('a transient error that lands as the deadline fires is reported as last_error', async () => {
+    const t = octenSearchAgent({
+      client: clientRejectingAtDeadline(
+        () => new OctenServerError({ status: 502, code: 502, message: 'Bad gateway.', requestId: 'r', body: undefined }),
+      ),
+      maxWaitSeconds: 5,
+    });
+    const result = (await drive(call(t, { task_id: TASK_ID }))) as Record<string, unknown>;
+    expect(String(result['last_error'])).toContain('502');
+  });
+
+  it('a non-SDK error that lands as the deadline fires is thrown with the task id', async () => {
+    const t = octenSearchAgent({ client: clientRejectingAtDeadline(() => new TypeError('client bug')), maxWaitSeconds: 5 });
+    const err = await failure(call(t, { task_id: TASK_ID }));
+    expect(err.message).toContain('client bug');
+    expect(err.message).toContain(TASK_ID);
+  });
+
+  it('keeps the advice when an error class cannot be rebuilt', async () => {
+    class Odd extends Error {
+      constructor(message: unknown) {
+        if (typeof message !== 'string') throw new TypeError('unexpected constructor arguments');
+        super(message);
+      }
+    }
+    const odd = Object.assign(new Odd('boom'), { [Symbol.for('octen.error')]: true, status: 500 });
+    const client = { searchAgent: { create: () => Promise.reject(odd), get: () => Promise.reject(new Error('unused')) } };
+    const t = octenSearchAgent({ client: client as unknown as SearchAgentClient });
+    const err = await failure(call(t, { query: 'Q' }));
+    expect(err.message).toContain('boom');
+    expect(err.message).toContain(MAYBE);
+  });
+
+  it('a submit reply without task_id or request_id does not print "undefined"', async () => {
+    const { t } = setup({ post: () => respond({ http_status: 200, body: { status: 'queued' } }) });
+    const err = await failure(call(t, { query: 'Q' }));
+    expect(err.message).toContain(MAYBE);
+    expect(err.message).not.toContain('undefined');
+  });
+
+  it('a 4xx that is not an Octen error body may have created the task', async () => {
+    for (const status of [400, 404, 413, 429]) {
+      const { t } = setup({ post: () => new Response('<html>x</html>', { status }) });
+      const err = await failure(call(t, { query: 'Q' }));
+      expect(err.message, String(status)).toContain(MAYBE);
+    }
+    for (const body of [{ code: 0, msg: 'ok' }, { code: 400, msg: 7 }]) {
+      const { t } = setup({ post: () => respond({ http_status: 400, body }) });
+      const err = await failure(call(t, { query: 'Q' }));
+      expect(err.message, JSON.stringify(body)).toContain(MAYBE);
+    }
+  });
+
+  it('the in-flight and previous_task_id hints are keyed on status and text', async () => {
+    const { t } = setup({ post: () => envelope(429, 'Too many requests.') });
+    const limited = await failure(call(t, { query: 'Q' }));
+    expect(limited.message).not.toContain('shared by all users');
+    const { t: other } = setup({ post: () => envelope(404, 'Param previous_task_id: task not found or expired.') });
+    const notFoundHere = await failure(call(other, { query: 'Q', previous_task_id: TASK_ID }));
+    expect(notFoundHere.message).not.toContain('without previous_task_id');
+  });
+
+  it('with no readable status check, a fresh task keeps the submit status and falls back to the configured tier', async () => {
+    const running = { ...(submitFixture.body as Record<string, unknown>), status: 'running', tier: undefined };
+    const { t } = setup({ post: () => respond({ http_status: 200, body: running }), get: () => envelope(500, 'Internal error.') }, { maxWaitSeconds: 5 });
+    const result = (await drive(call(t, { query: 'Q' }))) as Record<string, unknown>;
+    expect(result['status']).toBe('running');
+    expect(result['tier']).toBe('auto');
   });
 });
