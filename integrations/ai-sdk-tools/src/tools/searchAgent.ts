@@ -7,7 +7,7 @@ import { intIn, invalid, isNonBlank, objectWith, oneOf, rejectUnknown, snapshot 
 import { MAYBE_CREATED, abortedWhileRunning, isAborted, submitError } from '../searchAgent/errors.js';
 import type { SearchAgentToolResult } from '../searchAgent/result.js';
 import { waitForTask } from '../searchAgent/wait.js';
-import { nonEmpty, resolveClient } from '../shared.js';
+import { nonEmpty, requestOptions, resolveClient } from '../shared.js';
 import type { OctenClient, OctenClientOptions } from '../shared.js';
 
 export const SEARCH_AGENT_TIERS = ['auto', 'low', 'medium', 'high'] as const;
@@ -176,7 +176,9 @@ function optionalText(input: Record<string, unknown>, field: keyof SearchAgentIn
   const value = input[field];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') invalid(field, `${field} must be a string. No request was made.`);
-  return isNonBlank(value) ? value : undefined;
+  if (!isNonBlank(value)) return undefined;
+  // Ids are trimmed: a stray newline would otherwise read as an unknown task and invite a resubmit.
+  return field === 'query' ? value : value.trim();
 }
 
 // task_id wins: waiting is free and a submit is billed, so a stray query must not turn a wait into a resubmit.
@@ -233,7 +235,7 @@ export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClien
             ...(options.responseFormat === undefined ? {} : { response_format: options.responseFormat }),
             ...(parsed.previousTaskId === undefined ? {} : { previous_task_id: parsed.previousTaskId }),
           },
-          { timeout: SUBMIT_TIMEOUT_MS, ...(abortSignal === undefined ? {} : { signal: abortSignal }) },
+          { timeout: SUBMIT_TIMEOUT_MS, ...requestOptions(abortSignal) },
         )
         .catch((err: unknown) => {
           throw submitError(err);

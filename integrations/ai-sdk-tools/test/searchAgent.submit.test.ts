@@ -11,7 +11,7 @@ import succeeded from './fixtures/search-agent/get-succeeded.json';
 
 const TASK_ID = 'agent-fc6032b5ab2fe15ba9416fec0647f732';
 const MAYBE = 'may already have been created';
-// Server text of the per-account in-flight limit (429).
+// Server text of the per-account in-flight limit (429), as the API returned it on 2026-12-08.
 const INFLIGHT = 'Too many agent tasks in progress for this account. Wait for running tasks to finish before submitting more.';
 
 beforeEach(() => vi.useFakeTimers());
@@ -108,7 +108,6 @@ describe('octenSearchAgent submit errors', () => {
       [() => respond(submit400), 'OctenBadRequestError'],
       [() => envelope(401, 'Invalid API key.'), 'OctenAuthenticationError'],
       [() => envelope(403, 'Insufficient balance.'), 'OctenPermissionDeniedError'],
-      [() => envelope(500, 'Internal error.'), 'OctenServerError'],
     ];
     for (const [post, name] of cases) {
       const err = await submitError(post);

@@ -298,11 +298,11 @@ const research = octenSearchAgent({
 });
 ```
 
-Read a saved task later with `client.searchAgent.get(taskId)` from `@octen.ai/sdk`, or give the id back to the model as `task_id`.
+Read a saved task later with `client.searchAgent.get(taskId)` from `@octen.ai/sdk`, or give the id back to the model as `task_id`. Any task id works with the API key that created it, whoever passes it in: if your app shares one key among its users and lets an id reach the model from a user or a page, check that the id belongs to that user before the tool runs.
 
 ### Search Agent errors
 
-The tool never resubmits on its own. A failed submit is thrown as the SDK's error class, with advice added to the message. When the API answered with an error, no task was created. When it did not answer (a timeout, a dropped connection, an abort during the submit, or a reply the SDK could not read), the task may have been created and billed, and the message says so and tells the model not to retry automatically. The API limits how many tasks one account can have in progress; that limit is shared by all users of your app, and the message for that HTTP 429 says so. Once a task exists, every error carries its task id, and a model that gets one is told to call again with `task_id` rather than resubmit. A status check that fails with a network error, a timeout, HTTP 408, 429 or 5xx is retried until the wait ends; any other error ends the call.
+The tool never resubmits on its own. A failed submit is thrown as the SDK's error class, with advice added to the message. When the API answered with a 4xx error other than 408, no task was created. When it answered with 408 or 5xx, or did not answer (a timeout, a dropped connection, an abort during the submit, or a reply the SDK could not read), the task may have been created and billed, and the message says so and tells the model not to retry automatically. The API limits how many tasks one account can have in progress; that limit is shared by all users of your app, and the message for that HTTP 429 says so. Once a task exists, every error carries its task id, and a model that gets one is told to call again with `task_id` rather than resubmit. A status check that fails with a network error, a timeout, HTTP 408, 429 or 5xx is retried until the wait ends, no sooner than a `Retry-After` the API sent; any other error ends the call. Only the API's "task not found or expired" reply tells the model the task is gone and a new one may be submitted.
 
 ## Options and precedence
 
@@ -414,7 +414,7 @@ function describeError(err: unknown): string {
 }
 ```
 
-**Cancellation.** Each tool forwards the `abortSignal` it receives from the AI SDK to the SDK as `signal`. Aborting that signal cancels the in-flight search request, the SDK stops retrying, and the tool throws `OctenAbortError`. `generateText` and `streamText` both take an `abortSignal` option. An abort makes `generateText` reject (see [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error)), so catch it:
+**Cancellation.** Each tool forwards the `abortSignal` it receives from the AI SDK to the SDK as `signal`. Aborting that signal cancels the in-flight search request, the SDK stops retrying, and the tool throws `OctenAbortError`. For Search Agent, the abort ends the wait but not the task, which keeps running and is billed; the error names its task id (see [Saving the task id](#saving-the-task-id)). `generateText` and `streamText` both take an `abortSignal` option. An abort makes `generateText` reject (see [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error)), so catch it:
 
 ```ts
 import { generateText, stepCountIs } from 'ai';

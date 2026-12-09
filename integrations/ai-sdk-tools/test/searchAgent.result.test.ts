@@ -98,4 +98,21 @@ describe('octenSearchAgent results', () => {
       { title: 'T2', url: 'https://c.example/' },
     ]);
   });
+
+  it('sources keep first-seen order and the first title; a citation without a title gives only url, one without url is skipped', async () => {
+    const cite = (url_citation: Record<string, unknown>) => ({ type: 'url_citation', url_citation });
+    const annotations = [
+      cite({ url: 'https://c.example/', title: 'C first' }),
+      cite({ url: 'https://a.example/' }),
+      cite({ url: 'https://c.example/', title: 'C later' }),
+      cite({ title: 'No url' }),
+      cite({ url: 'https://b.example/', title: 'B' }),
+    ];
+    const result = await resultFor(() => task('succeeded', { choices: [{ message: { content: 'x', annotations } }] }));
+    expect(result['sources']).toEqual([
+      { title: 'C first', url: 'https://c.example/' },
+      { url: 'https://a.example/' },
+      { title: 'B', url: 'https://b.example/' },
+    ]);
+  });
 });

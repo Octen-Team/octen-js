@@ -456,7 +456,9 @@ async function scenarioAgent() {
   const failures = [];
   const done = agentFixture('get-succeeded');
   const api = agentApi(done);
-  const research = octenSearchAgent({ client: api.client, maxWaitSeconds: 30 });
+  const created = [];
+  const onTaskCreated = (taskId, info) => created.push({ taskId, info, callsSoFar: api.calls.length });
+  const research = octenSearchAgent({ client: api.client, maxWaitSeconds: 30, onTaskCreated });
   const m = agentModel({ query: 'q', task_id: null, previous_task_id: null });
   await ai.generateText({ model: m.model, tools: { research }, stopWhen: stepCount(2), prompt: 'q' });
   const schema = (m.prompts[0]?.tools ?? [])[0]?.inputSchema;
@@ -468,6 +470,12 @@ async function scenarioAgent() {
   const fed = toolResultIn(m.prompts[1]?.prompt);
   check(failures, fed?.output?.value?.status === 'succeeded', `agent result fed ${JSON.stringify(fed?.output?.value?.status)}`);
   check(failures, fed?.output?.value?.answer === done.choices[0].message.content, 'agent answer not fed back');
+  // What the AI SDK itself passes to execute reaches onTaskCreated, before the first status check.
+  const info = created[0]?.info;
+  check(failures, created.length === 1 && created[0].taskId === agentFixture('submit').task_id, `agent callbacks ${created.length}`);
+  check(failures, info?.toolCallId === 'call-a', `agent toolCallId ${info?.toolCallId}`);
+  check(failures, Array.isArray(info?.messages) && info.messages.length > 0, 'agent messages missing');
+  check(failures, created[0]?.callsSoFar === 1, `agent callback after ${created[0]?.callsSoFar} calls`);
 
   // An abort while the tool sleeps before its first status check ends the call at once.
   const waiting = agentApi('hang');
@@ -511,8 +519,10 @@ async function scenarioAgentToolTimeout() {
   const fed = toolResultIn(m.prompts[1]?.prompt);
   const text = typeof fed?.output?.value === 'string' ? fed.output.value : JSON.stringify(fed?.output?.value);
   const taskId = agentFixture('submit').task_id;
-  const token = part === undefined ? 'no-tool-error' : text?.includes(taskId) ? 'tool-error/task_id' : 'tool-error/no-task_id';
-  return `${token} (part.error ${describeErr(part?.error)}; posts ${api.calls.filter((c) => c === 'POST').length}; fed ${JSON.stringify(text)?.slice(0, 200)})`;
+  const posts = api.calls.filter((c) => c === 'POST').length;
+  const token =
+    part === undefined ? 'no-tool-error' : !text?.includes(taskId) ? 'tool-error/no-task_id' : posts !== 1 ? 'tool-error/resubmitted' : 'tool-error/task_id';
+  return `${token} (part.error ${describeErr(part?.error)}; posts ${posts}; fed ${JSON.stringify(text)?.slice(0, 200)})`;
 }
 
 // Observation only: what generateText does after a tool-call step when stopWhen is not set.

@@ -33,7 +33,7 @@ export function keepWaiting(taskId: string): string {
   return `The task is still running. Call this tool again with task_id "${taskId}" to keep waiting. ${DO_NOT_RESUBMIT}`;
 }
 
-function withIgnored<T extends object>(result: T, ctx: ResultContext): T & { ignored?: string[] } {
+export function withIgnored<T extends object>(result: T, ctx: ResultContext): T & { ignored?: string[] } {
   return ctx.ignored.length === 0 ? result : { ...result, ignored: [...ctx.ignored] };
 }
 

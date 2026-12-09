@@ -25,6 +25,12 @@ export function apiStatus(err: unknown): number | undefined {
   return isOctenError(err) && 'status' in err && typeof err.status === 'number' ? err.status : undefined;
 }
 
+// The API's own message for an HTTP error, or '' when the body is not an Octen error body.
+export function envelopeMessage(err: unknown): string {
+  const body = apiStatus(err) === undefined ? undefined : (err as OctenAPIError).body;
+  return isEnvelope(body) ? body.msg : '';
+}
+
 type Nested = { cause?: { cause?: { code?: unknown } | null } | null } | null | undefined;
 
 // The SDK wraps fetch's TypeError, whose cause carries the system error code.
@@ -33,11 +39,12 @@ function preSendCode(err: unknown): unknown {
 }
 
 // isOctenError and name checks, not instanceof: the client may come from another copy of the SDK.
+// 408 and 5xx may follow a write that ran, which is why the SDK does not retry them either.
 export function submitCreatedNothing(err: unknown): boolean {
   if (!isOctenError(err)) return false;
   if (err.name === 'OctenValidationError') return true;
   const status = apiStatus(err);
-  if (status !== undefined) return status >= 400 && isEnvelope((err as OctenAPIError).body);
+  if (status !== undefined) return status >= 400 && status < 500 && status !== 408 && isEnvelope((err as OctenAPIError).body);
   return err.name === 'OctenConnectionError' && PRE_SEND_CODES.has(preSendCode(err) as string);
 }
 
@@ -54,15 +61,15 @@ export function withMessage(err: unknown, suffix: string): Error {
     const field = (err as Error & { field?: string }).field ?? 'input';
     return new (err.constructor as new (field: string, message: string) => Error)(field, message);
   }
-  return new (err.constructor as new (message: string, options: { cause: unknown }) => Error)(message, { cause: err });
+  return new (err.constructor as new (message: string, options: { cause: unknown }) => Error)(message, { cause: (err as Error).cause });
 }
 
 export function submitError(err: unknown): unknown {
   if (!submitCreatedNothing(err)) return withMessage(err, MAYBE_CREATED);
-  const msg = isOctenError(err) && apiStatus(err) !== undefined ? (err as OctenAPIError).body : undefined;
-  const text = isEnvelope(msg) ? msg.msg : '';
-  if (apiStatus(err) === 429 && text.startsWith('Too many agent tasks in progress')) return withMessage(err, INFLIGHT_HINT);
-  if (apiStatus(err) === 400 && text.includes('previous_task_id')) {
+  const status = apiStatus(err);
+  const text = envelopeMessage(err);
+  if (status === 429 && text.startsWith('Too many agent tasks in progress')) return withMessage(err, INFLIGHT_HINT);
+  if (status === 400 && text.includes('previous_task_id')) {
     if (text.includes('must refer to a succeeded task')) return withMessage(err, PREVIOUS_NOT_SUCCEEDED);
     if (text.includes('not found or expired')) return withMessage(err, PREVIOUS_NOT_FOUND);
   }

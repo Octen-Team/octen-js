@@ -1,9 +1,9 @@
-import { isOctenError } from '@octen.ai/sdk';
-import type { OctenAPIError, SearchAgentTask } from '@octen.ai/sdk';
+import { OctenAbortError, isOctenError } from '@octen.ai/sdk';
+import type { SearchAgentTask } from '@octen.ai/sdk';
 import type { SearchAgentClient } from '../tools/searchAgent.js';
 import { isRecord, nonEmpty } from '../shared.js';
-import { DO_NOT_RESUBMIT, abortedWhileRunning, apiStatus, isAborted, isEnvelope, withMessage } from './errors.js';
-import { keepWaiting, shapeTask } from './result.js';
+import { DO_NOT_RESUBMIT, abortedWhileRunning, apiStatus, envelopeMessage, isAborted, withMessage } from './errors.js';
+import { keepWaiting, shapeTask, withIgnored } from './result.js';
 import type { SearchAgentToolResult } from './result.js';
 
 export type WaitOptions = {
@@ -65,6 +65,33 @@ function isTransient(err: unknown): boolean {
   return status !== undefined && ((status >= 200 && status < 300) || status === 408 || status === 429 || status >= 500);
 }
 
+// Settles when the signal aborts even if the client ignores it, so the deadline holds for any client.
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  work.catch(() => undefined);
+  let off = () => {};
+  const stopped = new Promise<never>((_resolve, reject) => {
+    const stop = () => reject(new OctenAbortError('The status check was stopped.', { cause: signal.reason }));
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    off = () => signal.removeEventListener('abort', stop);
+  });
+  try {
+    return await Promise.race([work, stopped]);
+  } finally {
+    off();
+  }
+}
+
+// A cut-off status check, as opposed to a reply that reports a real problem.
+function isStopped(err: unknown): boolean {
+  return !isOctenError(err) || err.name === 'OctenAbortError' || isTransient(err);
+}
+
+function retryAfterMs(err: unknown): number {
+  const seconds = isOctenError(err) ? (err as { retryAfter?: unknown }).retryAfter : undefined;
+  return typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : 0;
+}
+
 function summary(err: unknown): string {
   const status = apiStatus(err);
   const text = err instanceof Error ? err.message : String(err);
@@ -72,7 +99,10 @@ function summary(err: unknown): string {
 }
 
 function fatal(err: unknown, taskId: string): Error {
-  if (apiStatus(err) === 404 && isEnvelope((err as OctenAPIError).body)) {
+  if (isOctenError(err) && err.name === 'OctenValidationError') {
+    return withMessage(err, `"${taskId}" is not a valid task_id; no request was made. For a new question, pass only query.`);
+  }
+  if (apiStatus(err) === 404 && envelopeMessage(err).startsWith('Task not found or expired')) {
     return withMessage(
       err,
       `Search Agent task ${taskId} does not exist or has expired. Submit the question again if it is still needed.`,
@@ -99,19 +129,19 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
       if (wait.signal.aborted || deadline - Date.now() < MIN_REMAINING_MS) break;
       const pollStart = Date.now();
       let task: SearchAgentTask | undefined;
+      let notBefore = 0;
       try {
-        task = await client.searchAgent.get(taskId, {
-          signal: wait.signal,
-          timeout: Math.min(POLL_TIMEOUT_MS, deadline - pollStart),
-        });
+        const work = client.searchAgent.get(taskId, { signal: wait.signal, timeout: Math.min(POLL_TIMEOUT_MS, deadline - pollStart) });
+        task = await untilAborted(work, wait.signal);
       } catch (err) {
         if (isAborted(opts.signal)) throw abortedWhileRunning(taskId, opts.signal);
-        if (wait.signal.aborted) {
+        if (wait.signal.aborted && isStopped(err)) {
           lastError ??= 'A status check was still in progress when the wait ended.';
           break;
         }
         if (!isTransient(err)) throw fatal(err, taskId);
         lastError = summary(err);
+        notBefore = retryAfterMs(err) === 0 ? 0 : Date.now() + retryAfterMs(err);
       }
       if (task !== undefined) {
         const raw: unknown = isRecord(task) ? task.status : undefined;
@@ -126,8 +156,9 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
         }
       }
       if (last) break;
+      if (notBefore > deadline - FINAL_POLL_LEAD_MS) break;
       const interval = opts.fresh && pollStart - start < FAST_WINDOW_MS ? FAST_POLL_MS : SLOW_POLL_MS;
-      at = pollStart + interval;
+      at = Math.max(pollStart + interval, notBefore);
     }
   } finally {
     wait.dispose();
@@ -140,5 +171,5 @@ export async function waitForTask(client: SearchAgentClient, taskId: string, opt
     ...(lastError === undefined ? {} : { last_error: lastError }),
     next: keepWaiting(taskId),
   };
-  return opts.ignored.length === 0 ? pending : { ...pending, ignored: [...opts.ignored] };
+  return withIgnored(pending, ctx);
 }
