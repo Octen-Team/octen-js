@@ -9,7 +9,7 @@ const INFLIGHT_HINT =
   'This account already has the maximum number of Search Agent tasks running; the limit is shared by all users of this app. Try again later.';
 const PREVIOUS_NOT_SUCCEEDED =
   'previous_task_id must name a task that has succeeded. If that task is still running, call this tool with its task_id to wait for it first, then ask the follow-up.';
-const PREVIOUS_NOT_FOUND = 'That previous_task_id does not exist or has expired (tasks are kept 7 days). Ask the question again without previous_task_id.';
+const PREVIOUS_NOT_FOUND = 'That previous_task_id does not exist or has expired. Ask the question again without previous_task_id.';
 
 // Connection errors raised before the request left the machine (the SDK's retry check uses the same codes).
 const PRE_SEND_CODES = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);

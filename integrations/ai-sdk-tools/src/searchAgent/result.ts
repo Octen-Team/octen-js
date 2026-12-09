@@ -114,7 +114,7 @@ export function shapeTask(task: SearchAgentTask, taskId: string, status: string,
         status: 'cancelled',
         task_id: taskId,
         ...optional('cost', cost),
-        note: "A task cancelled after it started is billed. Whether to submit it again is the user's decision." + ignoredQueryNote(taskId, ctx),
+        note: "A cancelled task may still be billed. Whether to submit it again is the user's decision." + ignoredQueryNote(taskId, ctx),
       },
       ctx,
     );

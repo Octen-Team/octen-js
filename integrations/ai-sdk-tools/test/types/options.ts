@@ -9,6 +9,7 @@ import {
   octenImageSearch,
   octenNewsSearch,
   octenPlaceSearch,
+  octenSearchAgent,
   octenWebSearch,
   octenWebSearchPremier,
 } from '@octen.ai/ai-sdk-tools';
@@ -23,6 +24,10 @@ import type {
   OctenDesignSearchOptions,
   OctenExtractOptions,
   OctenImageSearchOptions,
+  OctenSearchAgentOptions,
+  SearchAgentInput,
+  SearchAgentTaskInfo,
+  SearchAgentToolResult,
   OctenToolOptions,
   ModelCompany,
   ModelEntity,
@@ -197,4 +202,37 @@ export function designOptions(out: DesignSearchToolResult): string[] {
   octenDesignSearch({ client, webSearch: { timeRange: 'w' } });
   const followUp: DesignSearchInput = { group_id: out.images[0]?.group?.group_id ?? null, query: null };
   return [followUp.group_id ?? '', ...out.images.map((i) => `${i.url} ${i.snippet?.code ?? ''}`), ...out.results.map((r) => r.url ?? '')];
+}
+
+// Search Agent: the tier is the developer's, the model sends query, task_id or previous_task_id; no timeout option.
+export function searchAgentOptions(out: SearchAgentToolResult): string[] {
+  octenSearchAgent();
+  octenSearchAgent({ client, tier: 'medium', maxWaitSeconds: 300, responseFormat: { type: 'json_schema', schema: { type: 'object' } } });
+  octenSearchAgent({ apiKey: 'k', maxRetries: 1, onTaskCreated: async (taskId: string, info: SearchAgentTaskInfo) => void [taskId, info.toolCallId] });
+  const options: OctenSearchAgentOptions = { tier: 'auto', responseFormat: { type: 'text' } };
+  octenSearchAgent(options);
+  // @ts-expect-error the tool sets each request's timeout itself
+  octenSearchAgent({ apiKey: 'k', timeout: 1000 });
+  // @ts-expect-error client already carries its own configuration
+  octenSearchAgent({ client, timeout: 1000 });
+  // @ts-expect-error tier is auto, low, medium or high
+  octenSearchAgent({ client, tier: 'max' });
+  // @ts-expect-error json_schema needs a schema
+  octenSearchAgent({ client, responseFormat: { type: 'json_schema' } });
+  // @ts-expect-error Search Agent has no defaults option
+  octenSearchAgent({ client, defaults: { tier: 'low' } });
+  const wait: SearchAgentInput = { task_id: 'agent-1', query: null, previous_task_id: null };
+  const lines = [wait.task_id ?? ''];
+  if (out.status === 'succeeded') lines.push(out.answer, ...out.sources.map((s) => s.url), out.note);
+  else if (out.status === 'failed') lines.push(out.error.message ?? '', out.note);
+  else if (out.status === 'unrecognized') lines.push(out.raw_status, out.next);
+  else if (out.status === 'cancelled') lines.push(out.note);
+  else lines.push(String(out.waited_seconds), out.next, out.last_error ?? '');
+  return lines;
+}
+
+// A client from an older SDK copy, with no searchAgent, is refused at compile time.
+export function searchAgentNeedsNewClient(): void {
+  // @ts-expect-error the client must have searchAgent (SDK 0.7.0 or later)
+  octenSearchAgent({ client: olderClient });
 }

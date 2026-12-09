@@ -16,7 +16,7 @@ export type WaitOptions = {
   submitted?: { status: 'queued' | 'running'; tier?: string };
 };
 
-// The API refreshes a task every 2 s for its first 30 s and every 5 s after (by task age); polls follow that.
+// Frequent polls while a task is young, slower ones after 30 s, when its status changes less often.
 const FIRST_POLL_MS = 3_000;
 const FAST_POLL_MS = 3_000;
 const SLOW_POLL_MS = 5_000;
@@ -75,7 +75,7 @@ function fatal(err: unknown, taskId: string): Error {
   if (apiStatus(err) === 404 && isEnvelope((err as OctenAPIError).body)) {
     return withMessage(
       err,
-      `Search Agent task ${taskId} does not exist or has expired (tasks are kept 7 days). Submit the question again if it is still needed.`,
+      `Search Agent task ${taskId} does not exist or has expired. Submit the question again if it is still needed.`,
     );
   }
   return withMessage(err, `The task_id is ${taskId}; the task may still be running and is billed as usual. ${DO_NOT_RESUBMIT}`);

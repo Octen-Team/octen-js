@@ -211,7 +211,7 @@ function notify(options: ResolvedSearchAgentOptions, taskId: string, info: Searc
   }
 }
 
-// The API creates a task in up to 60 s and keeps going if the client leaves, so the submit outlasts it.
+// Creating a task can take a while and carries on if the client leaves, so the submit gets a long timeout.
 const SUBMIT_TIMEOUT_MS = 90_000;
 
 export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClient> = {}): Tool<SearchAgentInput, SearchAgentToolResult> {

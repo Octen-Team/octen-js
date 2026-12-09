@@ -9,6 +9,7 @@ import {
   octenNewsSearch,
   octenPlaceSearch,
   octenPulseSearch,
+  octenSearchAgent,
   octenWebSearch,
   octenWebSearchPremier,
 } from '../src/index.js';
@@ -25,10 +26,11 @@ const FACTORIES = {
   octenExtract,
   octenImageSearch,
   octenDesignSearch,
+  octenSearchAgent,
 };
 
 describe('public entry point', () => {
-  it('exports exactly the ten factories at runtime', async () => {
+  it('exports exactly the eleven factories at runtime', async () => {
     const mod = await import('../src/index.js');
     expect(Object.keys(mod).sort()).toEqual(Object.keys(FACTORIES).sort());
   });

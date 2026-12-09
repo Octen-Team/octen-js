@@ -1,6 +1,6 @@
 // Type-checked against each ai version in the matrix: the published d.ts is built against ai@7 types.
 import { generateText, stepCountIs, streamText } from 'ai';
-import { Octen, OctenAPIError, OctenError } from '@octen.ai/sdk';
+import { Octen, OctenAPIError, isOctenError } from '@octen.ai/sdk';
 import {
   octenBroadSearch,
   octenBusinessSearch,
@@ -10,10 +10,11 @@ import {
   octenNewsSearch,
   octenPlaceSearch,
   octenPulseSearch,
+  octenSearchAgent,
   octenWebSearch,
   octenWebSearchPremier,
 } from '@octen.ai/ai-sdk-tools';
-import type { WebSearchToolResult } from '@octen.ai/ai-sdk-tools';
+import type { SearchAgentToolResult, WebSearchToolResult } from '@octen.ai/ai-sdk-tools';
 
 declare const model: Parameters<typeof generateText>[0]['model'];
 const client = new Octen({ apiKey: 'test-key' });
@@ -30,6 +31,7 @@ export async function consume(): Promise<string> {
     extract: octenExtract({ client, maxUrls: 3, includeLinks: {} }),
     imageSearch: octenImageSearch({ client, count: 5, safesearch: 'strict' }),
     designSearch: octenDesignSearch({ client, images: { count: 10, snippet: { enable: false } }, webSearch: { enable: false } }),
+    research: octenSearchAgent({ client, tier: 'medium', maxWaitSeconds: 300, onTaskCreated: (taskId) => console.log(taskId) }),
   };
   const result = await generateText({ model, tools, stopWhen: stepCountIs(5), prompt: 'q' });
   for (const r of result.toolResults) {
@@ -37,12 +39,17 @@ export async function consume(): Promise<string> {
       const out: WebSearchToolResult = r.output;
       console.log(out.request_id);
     }
+    if (r.dynamic !== true && r.toolName === 'research') {
+      const out: SearchAgentToolResult = r.output;
+      console.log(out.status === 'succeeded' ? out.answer : out.task_id);
+    }
   }
   // Same loop as the README's tool error example.
   for (const part of result.steps.flatMap((step) => step.content)) {
-    if (part.type === 'tool-error' && part.error instanceof OctenError) {
-      const api = part.error instanceof OctenAPIError ? ` (status ${part.error.status}, request ${part.error.requestId})` : '';
-      console.error(`${part.toolName} failed: ${part.error.name}: ${part.error.message}${api}`);
+    if (part.type === 'tool-error' && isOctenError(part.error)) {
+      const err = part.error as OctenAPIError;
+      const api = 'status' in err ? ` (status ${err.status}, request ${err.requestId})` : '';
+      console.error(`${part.toolName} failed: ${err.name}: ${err.message}${api}`);
     }
   }
   const stream = streamText({ model, tools: { webSearch: octenWebSearch({ client }) }, stopWhen: stepCountIs(5), prompt: 'q' });
@@ -67,5 +74,9 @@ export function optionTypes() {
     octenImageSearch({ apiKey: 'k', safesearch: 'moderate' }),
     // @ts-expect-error Design Search options use camelCase names.
     octenDesignSearch({ apiKey: 'k', images: { design_facts: false } }),
+    // @ts-expect-error Search Agent sets each request's timeout itself.
+    octenSearchAgent({ apiKey: 'k', timeout: 1000 }),
+    // @ts-expect-error Search Agent tier is auto, low, medium or high.
+    octenSearchAgent({ apiKey: 'k', tier: 'max' }),
   ];
 }

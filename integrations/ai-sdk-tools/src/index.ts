@@ -8,6 +8,7 @@ export { octenPulseSearch } from './tools/pulseSearch.js';
 export { octenExtract } from './tools/extract.js';
 export { octenImageSearch } from './tools/imageSearch.js';
 export { octenDesignSearch } from './tools/designSearch.js';
+export { octenSearchAgent } from './tools/searchAgent.js';
 
 export type { OctenToolOptions, ModelWebResult, TimeRange } from './shared.js';
 export type { WebSearchInput, WebSearchToolResult } from './tools/webSearch.js';
@@ -39,3 +40,12 @@ export type {
   ModelDesignImage,
   OctenDesignSearchOptions,
 } from './tools/designSearch.js';
+export type {
+  OctenSearchAgentOptions,
+  SearchAgentClient,
+  SearchAgentInput,
+  SearchAgentResponseFormat,
+  SearchAgentTaskInfo,
+  SearchAgentTier,
+} from './tools/searchAgent.js';
+export type { SearchAgentSource, SearchAgentToolResult } from './searchAgent/result.js';

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- `octenSearchAgent`: the Octen Search Agent as a tool. The model sends a research question as `query`; the tool submits a task, waits for it inside the same call (up to `maxWaitSeconds`, 180 by default) and returns the answer with its sources. A task still running at the end of the wait comes back with its `task_id`, and the model calls the tool again with `task_id` to keep waiting; a `task_id` in the input always means "keep waiting", so a repeated question does not start a second billed task. `previous_task_id` with `query` asks a follow-up. You choose `tier` (`low` by default; the model cannot change it) and `responseFormat`, and `onTaskCreated` gives you each task id as soon as it exists, so a result can be recovered after an abort. The tool does not take `timeout`, sets each request's timeout itself, and never resubmits a task on its own. See the README's Search Agent section.
+
+### Breaking
+
+- The dependency range for `@octen.ai/sdk` is now `^0.7.0`, the first SDK release with the Search Agent API. A project that resolved SDK 0.3.x to 0.5.x for the tools now runs all of them on 0.7.x, which includes the 0.6.0 change described under 0.4.0 below (`places.max_reviews` is gone). This is a minor release, not a patch, so `^0.4.x` installs do not pick it up on their own.
+- If your app also depends on `@octen.ai/sdk` 0.3.x to 0.6.x directly, npm installs a second copy of the SDK for the tools. Errors from the tools then fail `instanceof OctenAPIError` or `instanceof OctenError` against your copy's classes, and a `client` built from your copy cannot be passed to `octenSearchAgent`. Upgrade your direct dependency to `^0.7.0`, or check errors with `isOctenError` and `name` or `status`; the README examples now do the latter.
+
 ## 0.4.1
 
 - No tool or API change: the dependency range for `@octen.ai/sdk` now also accepts 0.7.x (`^0.3.0 || ^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0`), so installing it next to `@octen.ai/sdk` 0.7.0 shares one copy of the SDK. SDK 0.7.0 only adds the Search Agent API, which the tools do not use.
