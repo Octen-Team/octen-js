@@ -1,5 +1,6 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
+import { appendFileSync } from 'node:fs';
 import { Octen } from '@octen.ai/sdk';
 import { generateText, stepCountIs } from 'ai';
 import type { LanguageModel } from 'ai';
@@ -28,9 +29,13 @@ async function run(t: { execute?: unknown }, input: unknown, abortSignal?: Abort
   return await execute(input, { toolCallId: 'live-agent', messages: [], abortSignal, context: undefined });
 }
 
-function report(label: string, out: SearchAgentToolResult) {
+// OCTEN_LIVE_RECORD names a file that gets one line per result, for the test record.
+function report(label: string, out: SearchAgentToolResult, extra = '') {
   const billing = out.status === 'succeeded' ? ` billed_tier ${out.billed_tier} cost ${out.cost} stop ${out.stop_reason}` : '';
-  console.log(`${label}: task ${out.task_id} status ${out.status}${billing}`);
+  const line = `${label}: task ${out.task_id} status ${out.status}${billing}${extra}`;
+  console.log(line);
+  const record = process.env['OCTEN_LIVE_RECORD'];
+  if (record !== undefined) appendFileSync(record, `${new Date().toISOString()} ${line}\n`);
 }
 
 describe.skipIf(!enabled)('live: Search Agent against production', () => {
@@ -69,6 +74,17 @@ describe.skipIf(!enabled)('live: Search Agent against production', () => {
     report('medium', out);
     expect(out.status).toBe('succeeded');
     if (out.status === 'succeeded') expect(out.billed_tier).toBe('medium');
+    expect(posts).toHaveLength(1);
+  });
+
+  it('auto, the default tier, answers and reports what it billed', { timeout: 660_000 }, async () => {
+    const posts: string[] = [];
+    const t = octenSearchAgent({ client: countingClient(posts), maxWaitSeconds: 600 });
+    const start = Date.now();
+    const out = await run(t, { query: QUESTION });
+    report('auto', out, ` seconds ${Math.round((Date.now() - start) / 1000)} sources ${out.status === 'succeeded' ? out.sources.length : 0}`);
+    expect(out.status).toBe('succeeded');
+    if (out.status === 'succeeded') expect(out.tier).toBe('auto');
     expect(posts).toHaveLength(1);
   });
 
