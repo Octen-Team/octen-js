@@ -1,9 +1,12 @@
+import { OctenAbortError } from '@octen.ai/sdk';
 import type { Octen } from '@octen.ai/sdk';
 import { tool } from 'ai';
-import type { ModelMessage } from 'ai';
+import type { ModelMessage, Tool } from 'ai';
 import { z } from 'zod';
-import { intIn, invalid, objectWith, oneOf, rejectUnknown, snapshot } from '../options.js';
-import { resolveClient } from '../shared.js';
+import { intIn, invalid, isNonBlank, objectWith, oneOf, rejectUnknown, snapshot } from '../options.js';
+import { MAYBE_CREATED, abortedWhileRunning, submitError } from '../searchAgent/errors.js';
+import { waitForTask } from '../searchAgent/wait.js';
+import { nonEmpty, resolveClient } from '../shared.js';
 import type { OctenClient, OctenClientOptions } from '../shared.js';
 
 export const SEARCH_AGENT_TIERS = ['auto', 'low', 'medium', 'high'] as const;
@@ -143,13 +146,113 @@ export function resolveSearchAgentOptions(given: OctenSearchAgentOptions<SearchA
   };
 }
 
-export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClient> = {}) {
+export type SearchAgentInput = {
+  query?: string | null | undefined;
+  task_id?: string | null | undefined;
+  previous_task_id?: string | null | undefined;
+};
+
+// Strict-mode providers send null for an optional field; execute treats null and blank as not set.
+const inputSchema = z.object({
+  query: z.string().nullable().optional().describe('A new research question. For a follow-up, only the new question.'),
+  task_id: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('To keep waiting: the task_id from an earlier result that was still running, or from an error. Starts nothing new and is free.'),
+  previous_task_id: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('To ask a follow-up: the task_id of a succeeded task, together with the new `query`.'),
+});
+
+type Parsed =
+  | { kind: 'continue'; taskId: string; ignored: ('query' | 'previous_task_id')[] }
+  | { kind: 'submit'; query: string; previousTaskId?: string };
+
+function optionalText(input: Record<string, unknown>, field: keyof SearchAgentInput): string | undefined {
+  const value = input[field];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') invalid(field, `${field} must be a string. No request was made.`);
+  return isNonBlank(value) ? value : undefined;
+}
+
+// task_id wins: waiting is free and a submit is billed, so a stray query must not turn a wait into a resubmit.
+export function parseInput(given: unknown): Parsed {
+  const input = (typeof given === 'object' && given !== null ? given : {}) as Record<string, unknown>;
+  const query = optionalText(input, 'query');
+  const taskId = optionalText(input, 'task_id');
+  const previousTaskId = optionalText(input, 'previous_task_id');
+  if (taskId !== undefined) {
+    const ignored: ('query' | 'previous_task_id')[] = [];
+    if (query !== undefined) ignored.push('query');
+    if (previousTaskId !== undefined) ignored.push('previous_task_id');
+    return { kind: 'continue', taskId, ignored };
+  }
+  if (query === undefined) {
+    invalid(
+      previousTaskId === undefined ? 'query' : 'previous_task_id',
+      'Pass `query` with a question, or `task_id` to keep waiting for an earlier task; `previous_task_id` needs a `query` too. No request was made.',
+    );
+  }
+  return previousTaskId === undefined ? { kind: 'submit', query } : { kind: 'submit', query, previousTaskId };
+}
+
+// Fire and forget: the task is already billed, so a slow or failing callback must not hold up or fail the call.
+function notify(options: ResolvedSearchAgentOptions, taskId: string, info: SearchAgentTaskInfo): void {
+  const callback = options.onTaskCreated;
+  if (callback === undefined) return;
+  try {
+    void Promise.resolve(callback(taskId, info)).catch(() => undefined);
+  } catch {
+    // Ignored for the same reason.
+  }
+}
+
+// A function, not an inline check: TypeScript would keep the narrowing from before the await.
+function isAborted(signal: AbortSignal | undefined): signal is AbortSignal {
+  return signal?.aborted === true;
+}
+
+// The API creates a task in up to 60 s and keeps going if the client leaves, so the submit outlasts it.
+const SUBMIT_TIMEOUT_MS = 90_000;
+
+export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClient> = {}): Tool<SearchAgentInput, Record<string, unknown>> {
   const options = resolveSearchAgentOptions(given);
+  const { client } = options;
   return tool({
     description: options.description,
-    inputSchema: z.object({}),
-    execute: async (): Promise<string> => {
-      throw new Error('octenSearchAgent: not implemented yet');
+    inputSchema,
+    execute: async (input: SearchAgentInput, { toolCallId, messages, abortSignal }): Promise<Record<string, unknown>> => {
+      const parsed = parseInput(input);
+      const wait = { maxWaitMs: options.maxWaitMs, signal: abortSignal };
+      if (parsed.kind === 'continue') return waitForTask(client, parsed.taskId, { ...wait, fresh: false, ignored: parsed.ignored });
+      if (isAborted(abortSignal)) throw new OctenAbortError(undefined, { cause: abortSignal.reason });
+      const res = await client.searchAgent
+        .create(
+          {
+            messages: [{ role: 'user', content: parsed.query }],
+            tier: options.tier,
+            ...(options.responseFormat === undefined ? {} : { response_format: options.responseFormat }),
+            ...(parsed.previousTaskId === undefined ? {} : { previous_task_id: parsed.previousTaskId }),
+          },
+          { timeout: SUBMIT_TIMEOUT_MS, ...(abortSignal === undefined ? {} : { signal: abortSignal }) },
+        )
+        .catch((err: unknown) => {
+          throw submitError(err);
+        });
+      const taskId = nonEmpty(res.task_id);
+      if (taskId === undefined) throw new Error(`Search Agent replied without a task_id (request ${res.request_id}). ${MAYBE_CREATED}`);
+      notify(options, taskId, {
+        toolCallId,
+        query: parsed.query,
+        ...(parsed.previousTaskId === undefined ? {} : { previousTaskId: parsed.previousTaskId }),
+        tier: options.tier,
+        messages,
+      });
+      if (isAborted(abortSignal)) throw abortedWhileRunning(taskId, abortSignal);
+      return waitForTask(client, taskId, { ...wait, fresh: true, ignored: [] });
     },
   });
 }
