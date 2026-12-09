@@ -4,7 +4,8 @@ import { tool } from 'ai';
 import type { ModelMessage, Tool } from 'ai';
 import { z } from 'zod';
 import { intIn, invalid, isNonBlank, objectWith, oneOf, rejectUnknown, snapshot } from '../options.js';
-import { MAYBE_CREATED, abortedWhileRunning, submitError } from '../searchAgent/errors.js';
+import { MAYBE_CREATED, abortedWhileRunning, isAborted, submitError } from '../searchAgent/errors.js';
+import type { SearchAgentToolResult } from '../searchAgent/result.js';
 import { waitForTask } from '../searchAgent/wait.js';
 import { nonEmpty, resolveClient } from '../shared.js';
 import type { OctenClient, OctenClientOptions } from '../shared.js';
@@ -210,21 +211,16 @@ function notify(options: ResolvedSearchAgentOptions, taskId: string, info: Searc
   }
 }
 
-// A function, not an inline check: TypeScript would keep the narrowing from before the await.
-function isAborted(signal: AbortSignal | undefined): signal is AbortSignal {
-  return signal?.aborted === true;
-}
-
 // The API creates a task in up to 60 s and keeps going if the client leaves, so the submit outlasts it.
 const SUBMIT_TIMEOUT_MS = 90_000;
 
-export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClient> = {}): Tool<SearchAgentInput, Record<string, unknown>> {
+export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClient> = {}): Tool<SearchAgentInput, SearchAgentToolResult> {
   const options = resolveSearchAgentOptions(given);
   const { client } = options;
   return tool({
     description: options.description,
     inputSchema,
-    execute: async (input: SearchAgentInput, { toolCallId, messages, abortSignal }): Promise<Record<string, unknown>> => {
+    execute: async (input: SearchAgentInput, { toolCallId, messages, abortSignal }): Promise<SearchAgentToolResult> => {
       const parsed = parseInput(input);
       const wait = { maxWaitMs: options.maxWaitMs, signal: abortSignal };
       if (parsed.kind === 'continue') return waitForTask(client, parsed.taskId, { ...wait, fresh: false, ignored: parsed.ignored });
@@ -252,7 +248,8 @@ export function octenSearchAgent(given: OctenSearchAgentOptions<SearchAgentClien
         messages,
       });
       if (isAborted(abortSignal)) throw abortedWhileRunning(taskId, abortSignal);
-      return waitForTask(client, taskId, { ...wait, fresh: true, ignored: [] });
+      const submitted = { status: res.status === 'running' ? ('running' as const) : ('queued' as const), tier: nonEmpty(res.tier) ?? options.tier };
+      return waitForTask(client, taskId, { ...wait, fresh: true, ignored: [], submitted });
     },
   });
 }

@@ -69,6 +69,11 @@ export function submitError(err: unknown): unknown {
   return err;
 }
 
+// A function, not an inline check: TypeScript keeps a narrowing from before an await.
+export function isAborted(signal: AbortSignal | undefined): signal is AbortSignal {
+  return signal?.aborted === true;
+}
+
 export function abortedWhileRunning(taskId: string, signal: AbortSignal): Error {
   return new OctenAbortError(
     `The call was aborted, but Search Agent task ${taskId} is still running and is billed as usual. Call this tool again with task_id "${taskId}" to get the result. ${DO_NOT_RESUBMIT}`,
