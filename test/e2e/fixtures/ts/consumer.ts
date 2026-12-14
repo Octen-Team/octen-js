@@ -88,12 +88,15 @@ export async function callAll(): Promise<string[]> {
     format: 'text',
     timeout: 60,
     include_links: {},
+    include_html: { type: 'raw' },
   };
   const extracted: ExtractResponse = await client.extract.extract(extractParams, { timeout: 5000 });
   hit(ids, '/extract', extracted.request_id);
   const item = extracted.data?.results?.find((r) => r.url === 'https://example.com');
   const structure: string | null | undefined = item?.page_structure?.primary;
   const billed: number | undefined = extracted.meta?.usage?.successful_by_mode?.advanced_urls;
+  const html: string | undefined = item?.html?.content;
+  void html;
   void structure;
   void billed;
   const embeddingParams: EmbeddingParams = { input: ['q'], model: 'octen-embedding-0.6b', dimension: 8, input_type: 'query' };

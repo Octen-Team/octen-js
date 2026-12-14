@@ -21,6 +21,8 @@ export const ExtractRequestDesc = {
         max_links: { t: 'integer' },
       },
     },
+    // {} means type raw: the page's full HTML as fetched.
+    include_html: { t: 'object', fields: { type: { t: 'string', enum: ['raw'] } } },
   },
 } as const satisfies ObjectDesc;
 
@@ -58,6 +60,8 @@ const extractResult = {
         fields: { url: { t: 'string' }, anchor_text: { t: 'string' }, is_external: { t: 'boolean' } },
       },
     },
+    // Up to 10 MiB per URL; omitted when not asked for or unavailable, with the reason in meta.warning.
+    html: { t: 'object', fields: { content: { t: 'string' } } },
     error_message: { t: 'string' },
   },
 } as const satisfies ObjectDesc;

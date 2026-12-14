@@ -35,6 +35,7 @@ describe('ExtractResource.extract: request body', () => {
       include_videos: false,
       include_audio: true,
       include_links: { scope: 'prefer_external', max_links: 50 },
+      include_html: { type: 'raw' },
     } as const;
     await extract(core).extract(params);
     expect(calls).toEqual([{ url: `${BASE}/extract`, body: params }]);
@@ -53,6 +54,16 @@ describe('ExtractResource.extract: request body', () => {
     expect(calls.map((c) => c.body)).toEqual([
       { urls: ['https://example.com'], include_links: {} },
       { urls: ['https://example.com'], include_links: {} },
+    ]);
+  });
+
+  test('include_html: {} is sent as {} (type raw), also when type is undefined', async () => {
+    const { core, calls } = makeFetch();
+    await extract(core).extract({ urls: ['https://example.com'], include_html: {} });
+    await extract(core).extract({ urls: ['https://example.com'], include_html: { type: undefined } });
+    expect(calls.map((c) => c.body)).toEqual([
+      { urls: ['https://example.com'], include_html: {} },
+      { urls: ['https://example.com'], include_html: {} },
     ]);
   });
 
@@ -113,6 +124,7 @@ describe('ExtractResource.extract: local validation (nothing is sent)', () => {
   test.each([
     [{ include_link: {} }, 'include_link'],
     [{ include_links: { max_link: 3 } }, 'include_links.max_link'],
+    [{ include_html: { typ: 'raw' } }, 'include_html.typ'],
     [{ highlight: { enable: true } }, 'highlight'],
     [{ count: 5 }, 'count'],
   ])('rejects the undocumented field %j', async (extra, field) => {
@@ -181,6 +193,32 @@ describe('ExtractResource.extract: response', () => {
     expect(failed?.error_message).toBe('Invalid or disallowed URL');
     expect(failed?.resolved_mode).toBeUndefined();
     expect(res.meta?.usage?.successful_by_mode?.standard_urls).toBe(1);
+  });
+
+  // A recorded production response (example.com, 2026-12-14) cut to its English text, plus a URL without HTML.
+  test('returns html.content, and a result without html with the reason in meta.warning', async () => {
+    const page =
+      '<!DOCTYPE html><html lang="en"><head><title>Example Domain</title></head><body><p lang="en">' +
+      'This domain is for use in documentation examples without needing permission.</p></body></html>';
+    const body = {
+      code: 0,
+      msg: 'success',
+      request_id: 'req_html',
+      data: {
+        results: [
+          { url: 'https://example.com', status: 'success', resolved_mode: 'standard', html: { content: page } },
+          { url: 'https://octen.ai/', status: 'success', resolved_mode: 'standard' },
+        ],
+      },
+      meta: { usage: { total_urls: 2, successful_urls: 2 }, latency: 1601, warning: 'No HTML available for https://octen.ai/' },
+    };
+    const { core } = makeFetch(body);
+    const res = await extract(core).extract({ urls: ['https://example.com', 'https://octen.ai/'], include_html: {} });
+    expect(res).toEqual(body);
+    const content: string | undefined = res.data?.results?.[0]?.html?.content;
+    expect(content).toBe(page);
+    expect(res.data?.results?.[1]?.html).toBeUndefined();
+    expect(res.meta?.warning).toBe('No HTML available for https://octen.ai/');
   });
 });
 
@@ -317,6 +355,10 @@ export function typeLevelChecks(x: ExtractResource) {
   void x.extract({ urls: ['u'], format: 'html' });
   // @ts-expect-error scope is prefer_internal or prefer_external
   void x.extract({ urls: ['u'], include_links: { scope: 'all' } });
+  // @ts-expect-error include_html.type is raw
+  void x.extract({ urls: ['u'], include_html: { type: 'sanitized' } });
+  // @ts-expect-error include_html is an object, not a boolean
+  void x.extract({ urls: ['u'], include_html: true });
   // a readonly array is accepted
   const urls: readonly string[] = ['u'];
   void x.extract({ urls });

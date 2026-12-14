@@ -113,6 +113,16 @@ describe.skipIf(!enabled)('live: Extract', () => {
     }
   });
 
+  it('include_html type raw returns the page HTML; omitted returns none', { timeout: SLOW }, async () => {
+    const omitted = success(await plain(), A, 'control');
+    expect(omitted.html, 'no html when include_html is omitted').toBeUndefined();
+    const got = success(await call('html raw', { urls: [A], include_html: { type: 'raw' } }), A, 'html raw');
+    const html = (got.html?.content ?? '').toLowerCase();
+    console.log(`[live-extract] html bytes=${Buffer.byteLength(got.html?.content ?? '')}`);
+    expect(html).toContain('<html');
+    expect(html).toContain('</html>');
+  });
+
   it('include_images returns images and a cover image, where the control has neither', { timeout: SLOW }, async () => {
     const control = success(await plain(), B, 'control');
     expect(control.images ?? [], 'control: no images').toEqual([]);
@@ -169,6 +179,7 @@ describe.skipIf(!enabled)('live: Extract', () => {
       ['include_links.max_links 0', { urls: [BROKEN], include_links: { max_links: 0 } }],
       ['include_links.max_links 1001', { urls: [BROKEN], include_links: { max_links: 1001 } }],
       ['a query of 501 characters', { urls: [BROKEN], query: 'q'.repeat(501) }],
+      ['an unknown include_html.type', { urls: [BROKEN], include_html: { type: 'sanitized' } }],
     ])('%s -> OctenBadRequestError', async (name, params) => {
       const err = await client().extract.extract(params as ExtractParams).catch((e: unknown) => e);
       console.log(`[live-extract] ${name}: ${(err as Error).name} ${(err as Error).message}`);
