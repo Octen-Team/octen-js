@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+### Changed
+
+- `octenImageSearch`: the `count` option accepts 1 to 30 (was 1 to 10), matching the API reference. A value outside that range still throws `OctenValidationError` when the tool is built.
+
 ## 0.5.0
 
 ### Added

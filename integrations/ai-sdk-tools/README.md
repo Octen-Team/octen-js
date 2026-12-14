@@ -154,7 +154,7 @@ console.log(gallery);
 
 | Option | Request field | Values | When unset |
 |---|---|---|---|
-| `count` | `count` | integer 1 to 10 | not sent; the API returns 5 |
+| `count` | `count` | integer 1 to 30 | not sent; the API returns 5 |
 | `safesearch` | `safesearch` | `'off'` or `'strict'` (drops adult content) | not sent; the API uses `strict` |
 | `includeDomains`, `excludeDomains` | `include_domains`, `exclude_domains` | 1 to 10 domains. Setting one pins it: that filter is removed from the model's schema and a value the model sends for it is ignored | not sent, unless the model sets the filter |
 

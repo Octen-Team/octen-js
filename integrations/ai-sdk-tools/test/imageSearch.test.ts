@@ -21,7 +21,7 @@ import { clientFor, hangUntilAborted, jsonResponse, modelJsonSchema, recordingFe
 import imageFixture from './fixtures/image-search.json';
 
 const IMG = 'https://upload.wikimedia.org/wikipedia/commons/0/0c/GoldenGateBridge-001.jpg';
-// Bounds from docs.octen.ai/api-reference/image-search: count 1 to 10, up to 10 domains each, safesearch off or strict.
+// Bounds from docs.octen.ai/api-reference/image-search (2026-12-14): count 1 to 30, up to 10 domains each, safesearch off or strict.
 const ALL_OPTIONS = { count: 7, safesearch: 'off', includeDomains: ['wikimedia.org'], excludeDomains: ['pinterest.com'] } as const;
 const ALL_OPTIONS_WIRE = { count: 7, safesearch: 'off', include_domains: ['wikimedia.org'], exclude_domains: ['pinterest.com'] };
 
@@ -193,7 +193,7 @@ describe('octenImageSearch construction', () => {
   const ten = Array.from({ length: 10 }, (_, i) => `d${i}.com`);
   const VALID: [string, OctenImageSearchOptions][] = [
     ['count 1', { count: 1 }],
-    ['count 10', { count: 10 }],
+    ['count 30', { count: 30 }],
     ['safesearch strict', { safesearch: 'strict' }],
     ['10 include domains', { includeDomains: ten }],
     ['1 exclude domain', { excludeDomains: ['a.com'] }],
@@ -205,7 +205,7 @@ describe('octenImageSearch construction', () => {
 
   const INVALID: [string, string, Record<string, unknown>][] = [
     ['count 0', 'count', { count: 0 }],
-    ['count 11', 'count', { count: 11 }],
+    ['count 31', 'count', { count: 31 }],
     ['count 2.5', 'count', { count: 2.5 }],
     ['count "5"', 'count', { count: '5' }],
     ['safesearch moderate', 'safesearch', { safesearch: 'moderate' }],
