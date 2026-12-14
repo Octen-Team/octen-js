@@ -28,5 +28,7 @@ void client.extract.extract({ urls: 'https://example.com' });
 void client.extract.extract({ urls: ['u'], mode: 'turbo' });
 // @ts-expect-error extract include_links has no max_link
 void client.extract.extract({ urls: ['u'], include_links: { max_link: 3 } });
+// @ts-expect-error extract include_html.type enum
+void client.extract.extract({ urls: ['u'], include_html: { type: 'sanitized' } });
 // @ts-expect-error unknown client option
 void new Octen({ apiKey: 'k', retries: 2 });

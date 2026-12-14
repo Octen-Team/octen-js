@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.1
+
+### Added
+
+- Extract `include_html`: pass `{ type: 'raw' }` (or `{}`, which means the same) to get each successful page's full HTML as fetched in `results[].html.content`. Up to 10 MiB per URL is returned and a request returns at most 50 MiB; a page with no HTML has no `html` and the reason in `meta.warning`. `type` accepts only `'raw'` at the type level, and unknown keys inside `include_html` are rejected before sending, as for `include_links`.
+
 ## 0.7.0
 
 ### Added
