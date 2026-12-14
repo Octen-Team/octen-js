@@ -42,13 +42,5 @@
   {
     "path": "SearchAgentTask.stop_reason",
     "reason": "Nullable in the SDK: the API returns stop_reason null until the task stops (production sample test/fixtures/search_agent/get_running.json), but the schema does not mark it nullable."
-  },
-  {
-    "path": "ExtractRequest.include_html",
-    "reason": "Served by the API since 2026-12-14 but not yet in the public OpenAPI spec. Remove when the snapshot is refreshed."
-  },
-  {
-    "path": "ExtractResponse.data.results[].html",
-    "reason": "Served by the API since 2026-12-14 but not yet in the public OpenAPI spec. Remove when the snapshot is refreshed."
   }
 ]
