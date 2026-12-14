@@ -225,9 +225,7 @@ describe('known_diffs.json', () => {
     const diffs = loadKnownDiffs();
     expect(diffs.map((d) => d.path).sort()).toEqual([
       'BroadSearchResponse.msg',
-      'ExtractRequest.include_html',
       'ExtractResponse.data.results[].category',
-      'ExtractResponse.data.results[].html',
       'ExtractResponse.data.results[].page_structure',
       'MonitorUpdateRequest.topic.exclude_domains',
       'MonitorUpdateRequest.topic.full_content',

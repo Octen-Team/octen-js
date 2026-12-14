@@ -94,7 +94,7 @@ type DeveloperParams = Omit<ImageSearchParams, 'inputs'>;
 
 function developerParams(options: OctenImageSearchOptions<OctenClient>): DeveloperParams {
   return defined<DeveloperParams>([
-    ['count', intIn(options.count, 1, 10, 'count')],
+    ['count', intIn(options.count, 1, 30, 'count')],
     ['safesearch', oneOf(options.safesearch, ['off', 'strict'], 'safesearch')],
     ['include_domains', stringList(options.includeDomains, 'includeDomains', MAX_DOMAINS)],
     ['exclude_domains', stringList(options.excludeDomains, 'excludeDomains', MAX_DOMAINS)],
