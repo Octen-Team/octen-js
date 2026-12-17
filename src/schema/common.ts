@@ -37,6 +37,18 @@ export const domainFilterFields = {
   exclude_domains: stringArray,
 } as const;
 
+/** user_location (PlaceUserLocation): /place-search, /search, /search-premier, /broad-search search_options and /image-search */
+export const userLocation = {
+  t: 'object',
+  fields: {
+    type: { t: 'string', enum: ['approximate'] },
+    city: { t: 'string' },
+    region: { t: 'string' },
+    country: { t: 'string' },
+    timezone: { t: 'string' },
+  },
+} as const satisfies ObjectDesc;
+
 /** Fields that /search requests and /broad-search search_options have in common */
 export const webSearchOptionFields = {
   result_type: { t: 'string', enum: ['standard', 'dynamic'] },
@@ -51,6 +63,7 @@ export const webSearchOptionFields = {
   format: { t: 'string', enum: ['markdown', 'text'] },
   safesearch: { t: 'string', enum: ['off', 'strict'] },
   include_images: { t: 'boolean' },
+  user_location: userLocation,
 } as const satisfies ObjectDesc['fields'];
 
 const image = {
