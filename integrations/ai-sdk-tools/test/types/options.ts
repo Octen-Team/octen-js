@@ -177,6 +177,11 @@ export function imageOptions(out: ImageSearchToolResult): string[] {
   octenImageSearch({ client, include_domains: ['a.com'] });
   // @ts-expect-error Image Search has no defaults option
   octenImageSearch({ client, defaults: { count: 3 } });
+  octenImageSearch({ client, userLocation: { city: 'San Francisco', region: 'California', country: 'US', timezone: 'America/Los_Angeles' } });
+  // @ts-expect-error the tool sets user_location.type itself
+  octenImageSearch({ client, userLocation: { type: 'approximate', city: 'Paris' } });
+  // @ts-expect-error userLocation takes city, region, country and timezone only
+  octenImageSearch({ client, userLocation: { citty: 'Paris' } });
   const byText: ImageSearchInput = { query: 'q', image_url: null };
   const byUrl: ImageSearchInput = { image_url: 'https://example.com/a.png', include_domains: ['a.com'] };
   // @ts-expect-error the model input has no base64 field

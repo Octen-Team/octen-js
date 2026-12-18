@@ -3,7 +3,7 @@ import type { ImageSearchParams, Octen } from '@octen.ai/sdk';
 import { jsonSchema, tool } from 'ai';
 import type { Tool } from 'ai';
 import { z } from 'zod';
-import { checkInput, codePoints, defined, intIn, isNonBlank, oneOf, rejectUnknown, snapshot, stringList } from '../options.js';
+import { checkInput, codePoints, defined, intIn, invalid, isNonBlank, oneOf, rejectUnknown, snapshot, stringList } from '../options.js';
 import { asList, isRecord, nonEmpty, requestOptions, resolveClient, warningOf } from '../shared.js';
 import type { OctenClient, OctenClientOptions } from '../shared.js';
 
@@ -30,7 +30,20 @@ export type OctenImageSearchOptions<C extends OctenClient = Octen> = {
   safesearch?: 'off' | 'strict';
   includeDomains?: readonly string[];
   excludeDomains?: readonly string[];
+  /** The approximate location of the user. Sent as `user_location` with `type` set to `approximate`; the model cannot change it. */
+  userLocation?: ImageSearchUserLocation;
 } & OctenClientOptions<C>;
+
+export type ImageSearchUserLocation = {
+  /** Free text city name. */
+  city?: string;
+  /** Free text region, such as a state or province. */
+  region?: string;
+  /** A two-letter ISO 3166-1 alpha-2 country code, or a country name. */
+  country?: string;
+  /** An IANA time zone. */
+  timezone?: string;
+};
 
 // Limits from docs.octen.ai/api-reference/image-search.
 const MAX_QUERY_LENGTH = 500;
@@ -92,12 +105,30 @@ function isHttpsUrl(value: string): boolean {
 type DomainField = 'include_domains' | 'exclude_domains';
 type DeveloperParams = Omit<ImageSearchParams, 'inputs'>;
 
+const LOCATION_KEYS = ['city', 'region', 'country', 'timezone'] as const;
+
+// A copy with blank fields left out, or undefined when none is set; the API checks the values.
+function userLocationParam(value: unknown): DeveloperParams['user_location'] {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) invalid('userLocation', 'userLocation must be an object with city, region, country or timezone.');
+  rejectUnknown(value, LOCATION_KEYS, 'userLocation');
+  const kept: Record<string, string> = {};
+  for (const key of LOCATION_KEYS) {
+    const field = value[key];
+    if (field === undefined) continue;
+    if (typeof field !== 'string') invalid(`userLocation.${key}`, `userLocation.${key} must be a string.`);
+    if (field.trim() !== '') kept[key] = field;
+  }
+  return Object.keys(kept).length > 0 ? { type: 'approximate', ...kept } : undefined;
+}
+
 function developerParams(options: OctenImageSearchOptions<OctenClient>): DeveloperParams {
   return defined<DeveloperParams>([
     ['count', intIn(options.count, 1, 30, 'count')],
     ['safesearch', oneOf(options.safesearch, ['off', 'strict'], 'safesearch')],
     ['include_domains', stringList(options.includeDomains, 'includeDomains', MAX_DOMAINS)],
     ['exclude_domains', stringList(options.excludeDomains, 'excludeDomains', MAX_DOMAINS)],
+    ['user_location', userLocationParam(options.userLocation)],
   ]);
 }
 
@@ -186,6 +217,10 @@ const TRANSPORT_MESSAGES: Record<string, string> = {
   OctenTimeoutError: 'Request timed out.',
 };
 
+// The API's user_location 400s: a fixed template that never echoes the value. No flags: with m, a URL after a
+// newline would match. The character set keeps any URL out, so these can reach the model on an image-URL call.
+const LOCATION_ERROR = /^(?:Invalid params\. )?Param user_location\.(?:type|city|region|country|timezone) must be [A-Za-z0-9 ,.-]+$/;
+
 // Keeps the class, status and request id; isOctenError also matches an error from a client of another SDK copy.
 // On an image-URL call every API error drops the upstream text and body: they can hold a copy of a signed URL.
 function imageError(err: unknown, byUrl: boolean): unknown {
@@ -196,7 +231,10 @@ function imageError(err: unknown, byUrl: boolean): unknown {
   if (!('status' in err)) return err;
   const api = err as OctenAPIError & { retryAfter?: number | null };
   const { status, code, requestId } = api;
-  const message = `${IMAGE_ADVICE[status] ?? 'Image Search failed.'} (HTTP ${status}, request ${requestId ?? 'unknown'})`;
+  const where = `HTTP ${status}, request ${requestId ?? 'unknown'}`;
+  const message = LOCATION_ERROR.test(api.message)
+    ? `Image Search failed (${where}). ${api.message}`
+    : `${IMAGE_ADVICE[status] ?? 'Image Search failed.'} (${where})`;
   return new (api.constructor as APIErrorClass)({ status, code, requestId, body: null, message, retryAfter: api.retryAfter ?? null });
 }
 
@@ -206,6 +244,7 @@ const OPTION_KEYS = [
   'safesearch',
   'includeDomains',
   'excludeDomains',
+  'userLocation',
   'client',
   'apiKey',
   'baseURL',

@@ -69,9 +69,10 @@ export function defined<T>(entries: [string, unknown][]): T {
 }
 
 // For tools that promise validation: a misspelt top-level option throws instead of being dropped by snapshot.
-export function rejectUnknown(options: object, keys: readonly string[]): void {
+export function rejectUnknown(options: object, keys: readonly string[], parent?: string): void {
   for (const key of Object.keys(options)) {
-    if (!keys.includes(key)) invalid(key, `Unknown option ${key}; the options are ${keys.join(', ')}.`);
+    const field = parent === undefined ? key : `${parent}.${key}`;
+    if (!keys.includes(key)) invalid(field, `Unknown option ${field}; the options are ${keys.join(', ')}.`);
   }
 }
 

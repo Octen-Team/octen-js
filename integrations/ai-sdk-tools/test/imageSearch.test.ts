@@ -726,3 +726,80 @@ describe('octenImageSearch host escapes and transient errors', () => {
     expect(err.message).not.toMatch(/try|another image/i);
   });
 });
+
+describe('octenImageSearch userLocation', () => {
+  const SIGNED = 'https://cdn.example.com/a.png?sig=SECRET-TOKEN&se=1';
+  // Verbatim 400 message the API returned for user_location.country="asdf" on /image-search (2026-12-17).
+  const LOCATION_400 = 'Invalid params. Param user_location.country must be an ISO 3166-1 alpha-2 code or a country name, e.g. US, KR, United States';
+  const CITY_400 = 'Invalid params. Param user_location.city must be at most 100 characters';
+
+  it('sends userLocation as user_location with type approximate, for a text query and an image URL', async () => {
+    const { t, calls } = build({ userLocation: { city: 'San Francisco', region: 'California', country: 'US' } });
+    await run(t, { query: 'q' });
+    await run(t, { image_url: IMG });
+    const sent = { type: 'approximate', city: 'San Francisco', region: 'California', country: 'US' };
+    expect(calls[0]?.body).toEqual({ inputs: [{ type: 'text', data: 'q' }], user_location: sent });
+    expect(calls[1]?.body).toEqual({ inputs: [{ type: 'image', url: IMG }], user_location: sent });
+  });
+
+  it.each([{}, { city: '' }, { city: '  ', timezone: '\t' }, { city: undefined }])('empty userLocation %j sends nothing', async (userLocation) => {
+    const { t, calls } = build({ userLocation } as OctenImageSearchOptions);
+    await run(t, { query: 'q' });
+    expect(calls[0]?.body).toEqual({ inputs: [{ type: 'text', data: 'q' }] });
+  });
+
+  it('leaves out blank fields and sends the others as given', async () => {
+    const { t, calls } = build({ userLocation: { city: '  ', country: 'US', region: ' Bavaria ' } });
+    await run(t, { query: 'q' });
+    expect((calls[0]?.body as { user_location: unknown }).user_location).toEqual({ type: 'approximate', country: 'US', region: ' Bavaria ' });
+  });
+
+  it.each([
+    [{ type: 'approximate', city: 'Paris' }, 'userLocation.type'],
+    [{ citty: 'Paris' }, 'userLocation.citty'],
+    [{ city: 5 }, 'userLocation.city'],
+    ['Paris', 'userLocation'],
+    [['Paris'], 'userLocation'],
+  ])('rejects userLocation %j when the tool is built', (userLocation, field) => {
+    const err = thrown(() => octenImageSearch({ client: new Octen({ apiKey: 'test-key' }), userLocation } as unknown as OctenImageSearchOptions));
+    expect(err).toBeInstanceOf(OctenValidationError);
+    expect((err as OctenValidationError).field).toBe(field);
+  });
+
+  it('copies userLocation when the tool is built', async () => {
+    const userLocation = { city: 'Paris' };
+    const { t, calls } = build({ userLocation });
+    userLocation.city = 'Berlin';
+    await run(t, { query: 'q' });
+    expect((calls[0]?.body as { user_location: unknown }).user_location).toEqual({ type: 'approximate', city: 'Paris' });
+  });
+
+  it('never shows the location to the model', async () => {
+    const t = octenImageSearch({ client: new Octen({ apiKey: 'test-key' }), userLocation: { city: 'Paris' } });
+    const schema = await modelJsonSchema(t);
+    expect(Object.keys(schema.properties ?? {})).toEqual(['query', 'image_url', 'include_domains', 'exclude_domains']);
+    expect(JSON.stringify(schema)).not.toContain('Paris');
+  });
+
+  it('hands a user_location 400 on an image-URL call to the model with the API message', async () => {
+    const rec = recordingFetch(() => jsonResponse({ code: 400, msg: LOCATION_400, request_id: 'req-loc' }, 400));
+    const t = octenImageSearch({ client: clientFor(rec.fakeFetch), userLocation: { country: 'asdf' } });
+    const err = (await run(t, { image_url: SIGNED }).catch((e: unknown) => e)) as OctenAPIError;
+    expect(err).toBeInstanceOf(OctenBadRequestError);
+    expect(err.status).toBe(400);
+    expect(err.requestId).toBe('req-loc');
+    expect(err.body).toBeNull();
+    expect(err.message).toBe(`Image Search failed (HTTP 400, request req-loc). ${LOCATION_400}`);
+  });
+
+  it.each([
+    ['not-location', 'Invalid params. Param inputs must not be empty'],
+    ['url-inside', `Invalid params. Param user_location.city must be ${SIGNED}`],
+    ['url-after', `${CITY_400} https://other.example.com/a.png`],
+    ['url-after-newline', `${CITY_400}\nhttps://other.example.com/a.png`],
+  ])('keeps the fixed message for any other 400 on an image-URL call (%s)', async (_name, msg) => {
+    const rec = recordingFetch(() => jsonResponse({ code: 400, msg, request_id: 'r' }, 400));
+    const err = (await run(octenImageSearch({ client: clientFor(rec.fakeFetch) }), { image_url: SIGNED }).catch((e: unknown) => e)) as OctenAPIError;
+    expect(err.message).toBe('Image Search failed. (HTTP 400, request r)');
+  });
+});

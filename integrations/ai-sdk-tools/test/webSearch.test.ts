@@ -218,3 +218,15 @@ describe('octenWebSearch result_type', () => {
     });
   });
 });
+
+// The developer's user_location goes out as given, without type or blank-field handling (the API makes type optional).
+describe('octenWebSearch user_location', () => {
+  it.each([
+    { city: 'San Francisco', country: 'US' },
+    { type: 'approximate', city: '' },
+  ] as const)('sends defaults.user_location %j unchanged at the top level', async (user_location) => {
+    const { fakeFetch, calls } = recordingFetch(() => jsonResponse(searchFixture));
+    await run(octenWebSearch({ client: clientFor(fakeFetch), defaults: { user_location } }), { query: 'q' });
+    expect((calls[0]?.body as { user_location: unknown }).user_location).toEqual(user_location);
+  });
+});

@@ -173,3 +173,13 @@ describe('octenWebSearchPremier', () => {
     expect(limited.calls).toHaveLength(1);
   });
 });
+
+describe('octenWebSearchPremier user_location', () => {
+  it('sends defaults.user_location unchanged at the top level', async () => {
+    const { fakeFetch, calls } = recordingFetch(() => jsonResponse(premierFixture));
+    const user_location = { city: 'San Francisco', country: 'US' };
+    await run(octenWebSearchPremier({ client: clientFor(fakeFetch), defaults: { user_location } }), { query: 'q' });
+    expect(new URL(calls[0]!.url).pathname).toBe('/search-premier');
+    expect((calls[0]?.body as { user_location: unknown }).user_location).toEqual(user_location);
+  });
+});

@@ -243,3 +243,13 @@ describe('octenBroadSearch result_type', () => {
     expect(empty.search_results).toEqual([{ query: 'q', results: [] }]);
   });
 });
+
+describe('octenBroadSearch user_location', () => {
+  it('sends defaults.search_options.user_location unchanged inside search_options only', async () => {
+    const { fakeFetch, calls } = recordingFetch(() => jsonResponse(broadFixture));
+    const user_location = { city: 'San Francisco', country: '' };
+    const search_options = { highlight: { enable: true, max_tokens: 300 }, user_location };
+    await run(octenBroadSearch({ client: clientFor(fakeFetch), defaults: { search_options } }), { query: 'q' });
+    expect(calls[0]?.body).toEqual({ query: 'q', search_options });
+  });
+});
