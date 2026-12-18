@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.2
+
+### Added
+
+- `octenImageSearch`: the `userLocation` option, the approximate location of the user (`city`, `region`, `country`, `timezone`). It is sent as `user_location` with `type: 'approximate'`; blank fields are left out, the object is copied when the tool is built, and any other key, `type` included, throws `OctenValidationError`. The model never sees it.
+- `octenImageSearch`: on a call by `image_url`, a 400 carrying the API's fixed user-location message keeps that message after the status and request id, instead of only the fixed text.
+- README: how to set `user_location` in `defaults` for Web, Web Search Premier and Broad Search (inside `search_options`).
+
+### Changed
+
+- The dependency range for `@octen.ai/sdk` is now `^0.7.2`, the first SDK release that sends `user_location` on Web Search, Premier, Broad Search and Image Search. A `client` you pass must come from 0.7.2 or later for `user_location` to be sent.
+
 ## 0.5.1
 
 ### Changed

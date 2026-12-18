@@ -94,6 +94,24 @@ const broad = octenBroadSearch({
 });
 ```
 
+The user's approximate location works the same way: you set it, and the model never sees it. Web, Web Search Premier and Broad Search take `user_location` in `defaults` (Broad Search inside `search_options`, again with the highlight option if you want to keep it), sent as you write it: `type` is `'approximate'`, and `city`, `region`, `country` (a two-letter ISO 3166-1 alpha-2 code or a country name) and `timezone` (an IANA time zone) are free text. Image Search takes `userLocation`, a named option; see [Image Search](#image-search). The API checks the values and answers a bad one with HTTP 400 naming the field. If you pass your own `client`, it must come from `@octen.ai/sdk` 0.7.2 or later: earlier versions reject `user_location` with `Unknown field` when the tool is called.
+
+```ts
+import { octenBroadSearch, octenImageSearch, octenWebSearch } from '@octen.ai/ai-sdk-tools';
+
+const web = octenWebSearch({
+  defaults: { user_location: { type: 'approximate', city: 'San Francisco', region: 'California', country: 'US' } },
+});
+
+const broad = octenBroadSearch({
+  defaults: {
+    search_options: { user_location: { type: 'approximate', country: 'US' }, highlight: { enable: true, max_tokens: 300 } },
+  },
+});
+
+const images = octenImageSearch({ userLocation: { city: 'San Francisco', country: 'US' } });
+```
+
 ## Extract
 
 `octenExtract` reads web pages by URL. The model chooses only the URLs and an optional `query`. The most URLs it may pass in one call, and every option that changes what a call returns or costs, are yours to set when you build the tool. Each option is checked then: a value out of range throws `OctenValidationError`, with `field` naming the option, before any request. An option you leave unset is not sent, so the API default applies.
@@ -157,12 +175,13 @@ console.log(gallery);
 | `count` | `count` | integer 1 to 30 | not sent; the API returns 5 |
 | `safesearch` | `safesearch` | `'off'` or `'strict'` (drops adult content) | not sent; the API uses `strict` |
 | `includeDomains`, `excludeDomains` | `include_domains`, `exclude_domains` | 1 to 10 domains. Setting one pins it: that filter is removed from the model's schema and a value the model sends for it is ignored | not sent, unless the model sets the filter |
+| `userLocation` | `user_location` | The approximate location of the user: an object with any of `city`, `region`, `country` and `timezone`, each a string. The tool adds `type: 'approximate'`; any other key, `type` included, throws `OctenValidationError`. Blank fields are left out, and the object is copied when the tool is built. The model never sees it | not sent, and not sent when every field is blank |
 
 `client`, `apiKey`, `baseURL`, `timeout`, `maxRetries` and `description` work as for the other tools. Image Search takes no `defaults`; an option it does not know, such as `defaults` or a snake_case name, throws `OctenValidationError` with `field` naming it, and so does a list with an empty slot.
 
 - **Exactly one input.** A call with both `query` and `image_url`, or with neither (a blank string counts as missing), never reaches the API: the AI SDK's input check rejects it, and the model receives a tool error telling it to pass exactly one (checked by the version matrix in `ai` 5, 6 and 7). An `image_url` is refused the same way unless it is an https URL with a domain name (no IP address), written with `//` and a non-empty authority: any userinfo must be ASCII letters, digits, `-._~!$&'()*+,;=:@` or escapes, and the host's ASCII characters must be letters, digits, `-._~!$&'()*+,;=` or escapes (so no backslash, quotes, brackets or angle brackets), with well-formed percent escapes everywhere except the query (which is kept as written) and, in the host, only `%25` or escapes of non-ASCII bytes (so not `%65` for `e`), with no ASCII whitespace or control character; internationalized host names and non-ASCII characters elsewhere are left to the URL parser. Base64 data, a `data:` URI, an `http://` URL and a string that does not parse as a URL are all refused. An accepted URL is sent exactly as the model wrote it, so signed URLs are not rewritten. `execute`, if called directly, runs the same input check, including the query length and the domain-list limits, and throws `OctenValidationError` without a request.
 - **An image the API cannot use.** When the API answers HTTP 413 (image too large) or 415 (unsupported format), the tool throws an `OctenAPIError` with the same `status`, `code` and `requestId`, whose message tells the model to try a smaller image (at most 5 MB) or one in a supported format (JPEG, PNG, WEBP, BMP, TIFF, ICO, DIB, ICNS or SGI). This advice is only for a call by `image_url`; on a text query a 413 or 415 is thrown unchanged, like any other error. The AI SDK passes that message to the model as the tool error.
-- **No upstream text on a call by `image_url`.** The API's own text can repeat a copy of a signed image URL, which can carry a token. So on a call by `image_url`, every API error (401, 403, 429 and so on, as well as 413 and 415) is rethrown as the same class with the same `status`, `code`, `requestId` and `retryAfter`, but with a fixed message (the advice for 413 and 415, the status and the request id), `body` set to `null` and no `cause`. A connection error or client timeout on such a call is rethrown the same way, as the same class with a fixed message and no `cause`, since its text can quote the request; an abort is thrown as before. Errors on a text query are thrown unchanged. This covers only the errors this package throws, and the tools themselves log nothing. The AI SDK's telemetry and your own tool-call logging can still record the raw tool input, `image_url` included, so if the model may pass signed URLs, turn off or redact input recording there.
+- **No upstream text on a call by `image_url`.** The API's own text can repeat a copy of a signed image URL, which can carry a token. So on a call by `image_url`, every API error (401, 403, 429 and so on, as well as 413 and 415) is rethrown as the same class with the same `status`, `code`, `requestId` and `retryAfter`, but with a fixed message (the advice for 413 and 415, the status and the request id), `body` set to `null` and no `cause`. A connection error or client timeout on such a call is rethrown the same way, as the same class with a fixed message and no `cause`, since its text can quote the request; an abort is thrown as before. Errors on a text query are thrown unchanged. One exception: an HTTP 400 whose message is the API's fixed user-location error (such as `Param user_location.country must be ...`), which names the field and never echoes a value, keeps that text after the status and request id, so the model learns that the location, not the image, was refused. This covers only the errors this package throws, and the tools themselves log nothing. The AI SDK's telemetry and your own tool-call logging can still record the raw tool input, `image_url` included, so if the model may pass signed URLs, turn off or redact input recording there.
 - **No base64 input.** The API can also take an image as base64 data, but a model cannot reliably write out an image that way, so the tool does not offer it. To search by an image you hold, call `imageSearch.search` in `@octen.ai/sdk` directly.
 
 ## Design Search
@@ -522,21 +541,21 @@ Keep in mind that each tool call the model makes is a separate Octen request, an
 |---|---|
 | `ai` | `^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0` |
 | `zod` | `^3.25.76 \|\| ^4.1.8` |
-| `@octen.ai/sdk` | `^0.7.0`, a dependency installed with the tools; 0.7.0 is the first release with Search Agent. If your app depends on `@octen.ai/sdk` directly, use `^0.7.0` there too, so both share one copy |
+| `@octen.ai/sdk` | `^0.7.2`, a dependency installed with the tools; 0.7.2 is the first release that sends `user_location` on Web Search, Premier, Broad Search and Image Search. If your app depends on `@octen.ai/sdk` directly, use `^0.7.2` there too, so both share one copy |
 | Node | 20 or newer for the ESM build; 20.19+ or 22.12+ to load it with `require()` together with `ai` 7 |
 
 `ai` 7 is published as ESM only, so loading this package through `require()` (CommonJS) together with `ai` 7 needs Node 20.19 or later, or Node 22.12 or later: older Node versions cannot `require()` an ES module and fail with `ERR_REQUIRE_ESM`. Measured on 2026-11-18 with `@octen.ai/ai-sdk-tools` 0.1.0 and `ai` 7.0.176: Node 20.18.3 and 22.11.0 fail, Node 20.19.0 and 22.12.0 work. The ESM build works on Node 20 and later.
 
-The package declares `ai` and `zod` as peer dependency ranges. A version matrix (`scripts/matrix.sh` in the repository) checks them; on 2026-12-09, for version 0.5.0 with `@octen.ai/sdk` 0.7.0, it passed for exactly these eight combinations:
+The package declares `ai` and `zod` as peer dependency ranges. A version matrix (`scripts/matrix.sh` in the repository) checks them; on 2026-12-18, for version 0.5.2 with `@octen.ai/sdk` 0.7.2, it passed for exactly these eight combinations:
 
 | `ai` | `zod` | Node |
 |---|---|---|
 | 5.0.291 | 3.25.76, 4.1.8 | 24.18.0 |
 | 6.0.333 | 3.25.76, 4.1.8 | 24.18.0 |
 | 7.0.176 | 3.25.76, 4.1.8 | 24.18.0 |
-| 7.1.3 | 4.6.7 | 20.20.2, 24.18.0 |
+| 7.1.14 | 4.6.7 | 20.20.2, 24.18.0 |
 
-`ai` 5 and 6 were run on Node 24 only, `zod` 4.6.7 only with `ai` 7.1.3, and Node 20 only with `ai` 7.1.3 and `zod` 4.6.7. For each combination the matrix drives `generateText` and `streamText` with the AI SDK's mock model through a search and an answer, checks the JSON schema the model is given (`query` required, `time_range` optional and removed when pinned) and that `time_range: null` passes the AI SDK's input check, checks that an Extract call over its URL cap sends no request and that the model gets the cap in the error, checks the same for Image Search and Design Search calls that break their input rule, runs a Search Agent call with `null` fields through the AI SDK and an abort while it waits, checks in `ai` 7 that a `timeout.toolMs` stop gives the model a tool error naming the task id, records how the failures described under [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error) surface, loads the package through `require`, and type-checks a project that uses all eleven tools with TypeScript 6.0.3, `strict` and `skipLibCheck: false`. With `skipLibCheck: false` you also need `@types/json-schema`, because the AI SDK's own declarations import `json-schema`.
+`ai` 5 and 6 were run on Node 24 only, `zod` 4.6.7 only with `ai` 7.1.14, and Node 20 only with `ai` 7.1.14 and `zod` 4.6.7. For each combination the matrix drives `generateText` and `streamText` with the AI SDK's mock model through a search and an answer, checks the JSON schema the model is given (`query` required, `time_range` optional and removed when pinned) and that `time_range: null` passes the AI SDK's input check, checks that an Extract call over its URL cap sends no request and that the model gets the cap in the error, checks the same for Image Search and Design Search calls that break their input rule, runs a Search Agent call with `null` fields through the AI SDK and an abort while it waits, checks in `ai` 7 that a `timeout.toolMs` stop gives the model a tool error naming the task id, records how the failures described under [What the AI SDK does with the error](#what-the-ai-sdk-does-with-the-error) surface, loads the package through `require`, and type-checks a project that uses all eleven tools with TypeScript 6.0.3, `strict` and `skipLibCheck: false`. With `skipLibCheck: false` you also need `@types/json-schema`, because the AI SDK's own declarations import `json-schema`.
 
 The public types do not mention zod, so whether you use zod 3 or 4 does not affect your type checking. `ai` 4 is not supported: it uses `parameters` where this package uses the `inputSchema` form of `tool()`.
 

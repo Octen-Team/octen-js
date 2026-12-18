@@ -22,9 +22,9 @@ describe('package metadata', () => {
     expect(pkg.peerDependencies.zod).toBe('^3.25.76 || ^4.1.8');
   });
 
-  // octenSearchAgent needs the Search Agent API, added in SDK 0.7.0.
-  it('depends on the Octen SDK 0.7.x', () => {
-    expect(pkg.dependencies['@octen.ai/sdk']).toBe('^0.7.0');
+  // user_location on Web Search, Premier, Broad and Image Search was added in SDK 0.7.2.
+  it('depends on the Octen SDK 0.7.2 or later 0.7.x', () => {
+    expect(pkg.dependencies['@octen.ai/sdk']).toBe('^0.7.2');
   });
 
   it('points repository at the package directory', () => {

@@ -46,6 +46,20 @@ export async function resultTypeSettings(): Promise<void> {
   });
 }
 
+export async function userLocationSettings(): Promise<void> {
+  const web = octenWebSearch({
+    defaults: { user_location: { type: 'approximate', city: 'San Francisco', region: 'California', country: 'US' } },
+  });
+
+  const broad = octenBroadSearch({
+    defaults: {
+      search_options: { user_location: { type: 'approximate', country: 'US' }, highlight: { enable: true, max_tokens: 300 } },
+    },
+  });
+
+  const images = octenImageSearch({ userLocation: { city: 'San Francisco', country: 'US' } });
+}
+
 export async function extractTool(): Promise<void> {
   // The model finds pages with web search, then reads up to three of them per call.
   const { text: summary } = await generateText({
