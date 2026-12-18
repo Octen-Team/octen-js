@@ -232,7 +232,7 @@ function imageError(err: unknown, byUrl: boolean): unknown {
   const api = err as OctenAPIError & { retryAfter?: number | null };
   const { status, code, requestId } = api;
   const where = `HTTP ${status}, request ${requestId ?? 'unknown'}`;
-  const message = LOCATION_ERROR.test(api.message)
+  const message = status === 400 && LOCATION_ERROR.test(api.message)
     ? `Image Search failed (${where}). ${api.message}`
     : `${IMAGE_ADVICE[status] ?? 'Image Search failed.'} (${where})`;
   return new (api.constructor as APIErrorClass)({ status, code, requestId, body: null, message, retryAfter: api.retryAfter ?? null });

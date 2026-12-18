@@ -803,3 +803,16 @@ describe('octenImageSearch userLocation', () => {
     expect(err.message).toBe('Image Search failed. (HTTP 400, request r)');
   });
 });
+
+describe('octenImageSearch userLocation errors with another status', () => {
+  const SIGNED = 'https://cdn.example.com/a.png?sig=SECRET-TOKEN&se=1';
+  const LOCATION_400 = 'Invalid params. Param user_location.country must be an ISO 3166-1 alpha-2 code or a country name, e.g. US, KR, United States';
+
+  it.each([413, 429, 503])('keeps the fixed message for HTTP %i even when the text is a location error', async (status) => {
+    const rec = recordingFetch(() => jsonResponse({ code: status, msg: LOCATION_400, request_id: 'r' }, status));
+    const t = octenImageSearch({ client: clientFor(rec.fakeFetch) });
+    const err = (await run(t, { image_url: SIGNED }).catch((e: unknown) => e)) as OctenAPIError;
+    expect(err.status).toBe(status);
+    expect(err.message).not.toContain('user_location');
+  });
+});
