@@ -6,6 +6,7 @@ import {
   requestId,
   stringArray,
   timeFilterFields,
+  userLocation,
   webResults,
 } from './common';
 
@@ -31,16 +32,7 @@ export const PlaceSearchRequestDesc = {
         ...timeFilterFields,
       },
     },
-    user_location: {
-      t: 'object',
-      fields: {
-        type: { t: 'string', enum: ['approximate'] },
-        city: { t: 'string' },
-        region: { t: 'string' },
-        country: { t: 'string' },
-        timezone: { t: 'string' },
-      },
-    },
+    user_location: userLocation,
     latitude: { t: 'number' },
     longitude: { t: 'number' },
     radius: { t: 'integer' },

@@ -224,9 +224,11 @@ describe('known_diffs.json', () => {
   test('snapshot file is valid and holds the seeded entries', () => {
     const diffs = loadKnownDiffs();
     expect(diffs.map((d) => d.path).sort()).toEqual([
+      'BroadSearchRequest.search_options.user_location',
       'BroadSearchResponse.msg',
       'ExtractResponse.data.results[].category',
       'ExtractResponse.data.results[].page_structure',
+      'ImageSearchRequest.user_location',
       'MonitorUpdateRequest.topic.exclude_domains',
       'MonitorUpdateRequest.topic.full_content',
       'MonitorUpdateRequest.topic.highlight',
@@ -235,6 +237,7 @@ describe('known_diffs.json', () => {
       'MonitorUpdateRequest.topic.output_schema',
       'MonitorUpdateRequest.webhook.url#required',
       'SearchAgentTask.stop_reason',
+      'SearchRequest.user_location',
     ]);
     for (const d of diffs) expect(d.reason.trim()).not.toBe('');
   });

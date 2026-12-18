@@ -1,5 +1,5 @@
 import type { Infer, InferResponse, ObjectDesc } from './descriptor';
-import { requestId, stringArray } from './common';
+import { requestId, stringArray, userLocation } from './common';
 
 // The endpoint takes exactly one input: a text query, or an image as a public URL or base64 data.
 export const ImageSearchRequestDesc = {
@@ -21,6 +21,7 @@ export const ImageSearchRequestDesc = {
     include_domains: stringArray,
     exclude_domains: stringArray,
     safesearch: { t: 'string', enum: ['off', 'strict'] },
+    user_location: userLocation,
   },
 } as const satisfies ObjectDesc;
 

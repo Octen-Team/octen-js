@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.7.2
+
+### Added
+
+- `user_location` (the approximate location of the user) on Web Search, Web Search Premier, Broad Search (`search_options`) and Image Search: `search.search`, `search.searchPremier`, `search.broadSearch` and `imageSearch.search` take the object `placeSearch` takes, with `type`, `city`, `region`, `country` (a two-letter ISO 3166-1 alpha-2 code or a country name) and `timezone`. `type` accepts only `'approximate'` at the type level, and unknown keys inside `user_location` are rejected before sending. Requests that leave it out are unchanged.
+
 ## 0.7.1
 
 ### Added

@@ -42,5 +42,17 @@
   {
     "path": "SearchAgentTask.stop_reason",
     "reason": "Nullable in the SDK: the API returns stop_reason null until the task stops (production sample test/fixtures/search_agent/get_running.json), but the schema does not mark it nullable."
+  },
+  {
+    "path": "SearchRequest.user_location",
+    "reason": "The API accepts user_location on /search and /search-premier (checked against production on 2026-12-17). The API reference lists it as of 2026-12-18, after this snapshot; remove this entry when the snapshot is refreshed."
+  },
+  {
+    "path": "BroadSearchRequest.search_options.user_location",
+    "reason": "The API accepts user_location inside search_options on /broad-search (checked against production on 2026-12-17); the API reference does not list it there yet."
+  },
+  {
+    "path": "ImageSearchRequest.user_location",
+    "reason": "The API accepts user_location on /image-search (checked against production on 2026-12-17). The API reference lists it as of 2026-12-18, after this snapshot; remove this entry when the snapshot is refreshed."
   }
 ]

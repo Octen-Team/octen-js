@@ -373,3 +373,46 @@ describe.skipIf(!enabled)('live matrix: negative cases (must be structured 4xx, 
     });
   });
 });
+
+// user_location: validated by the server on these four endpoints (checked against production on 2026-12-17), so a 400 naming the
+// field proves the request carried it; Broad Search reads it inside search_options.
+describe.skipIf(!enabled)('live matrix: user_location', () => {
+  const valid = {
+    type: 'approximate',
+    city: 'San Francisco',
+    region: 'California',
+    country: 'US',
+    timezone: 'America/Los_Angeles',
+  } as const;
+  type Loc = { type?: 'approximate'; city?: string; region?: string; country?: string; timezone?: string };
+  const calls: [string, (loc: Loc) => Promise<Hit>][] = [
+    ['search', (loc) => client().search.search({ query: 'best coffee shops', count: 1, user_location: loc })],
+    ['searchPremier', (loc) => client().search.searchPremier({ query: 'best coffee shops', count: 1, user_location: loc })],
+    [
+      'broadSearch',
+      (loc) => client().search.broadSearch({ query: 'best coffee shops', max_queries: 1, search_options: { count: 1, user_location: loc } }),
+    ],
+    [
+      'imageSearch',
+      (loc) => client().imageSearch.search({ inputs: [{ type: 'text', data: 'coffee shop interior' }], count: 1, user_location: loc }),
+    ],
+  ];
+  const invalid: [string, Loc, RegExp][] = [
+    ['country=asdf', { country: 'asdf' }, /user_location\.country must be an ISO 3166-1 alpha-2 code/],
+    ['timezone=Mars/Olympus', { timezone: 'Mars/Olympus' }, /user_location\.timezone must be an IANA time zone name/],
+    ['city of 101 characters', { city: 'a'.repeat(101) }, /user_location\.city must be at most 100 characters/],
+  ];
+  for (const [name, run] of calls) {
+    for (const [label, loc, want] of invalid) {
+      it(`${name} user_location ${label} -> 400 naming the field`, async () => {
+        const err = await rejectsAs4xx(`${name} user_location ${label}`, () => run(loc));
+        expect(err.status).toBe(400);
+        expect(err.message).toMatch(want);
+      });
+    }
+    // Above the SDK's 120 s Broad Search timeout, so a slow but valid response is not cut off by the test.
+    it(`${name} user_location valid -> success`, { timeout: 130_000 }, async () => {
+      await succeed(`${name} user_location`, () => run(valid));
+    });
+  }
+});
