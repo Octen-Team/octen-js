@@ -31,11 +31,11 @@ function writeSpec(name: string, mutate: (s: Spec) => void): string {
   return file;
 }
 
-function run(liveFile: string, nodeOptions = '') {
+function run(liveFile: string, nodeOptions = '', snapshotFile = SNAPSHOT) {
   const r = spawnSync(TSX, ['scripts/spec-drift.ts'], {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, SPEC_DRIFT_URL: liveFile, SPEC_DRIFT_SNAPSHOT: SNAPSHOT, NODE_OPTIONS: nodeOptions },
+    env: { ...process.env, SPEC_DRIFT_URL: liveFile, SPEC_DRIFT_SNAPSHOT: snapshotFile, NODE_OPTIONS: nodeOptions },
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }
@@ -340,6 +340,63 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     }));
     expect(reordered.out).toMatch(/No drift/);
     expect(reordered.status).toBe(0);
+  });
+
+  // An object without properties is legal in a request; before 0.7.3 it stopped the whole check.
+  describe('a request object without properties is compared', () => {
+    const bare = { type: 'object' };
+    const typed = { type: 'object', properties: { a: { type: 'string' } } };
+    const withProbe = (name: string, probe: object | undefined) =>
+      writeSpec(name, (s) => {
+        if (probe !== undefined) s.components.schemas.SearchRequest!.properties.probe = probe as Property;
+      });
+    test.each([
+      ['added', undefined, bare, 1, '/search request.probe: added in live spec (object)'],
+      ['removed', bare, undefined, 1, '/search request.probe: removed from live spec (was object)'],
+      ['gains-fields', bare, typed, 1, '/search request.probe.a: added in live spec (string)'],
+      ['loses-fields', typed, bare, 1, '/search request.probe.a: removed from live spec (was string)'],
+      ['unchanged', bare, bare, 0, 'No drift'],
+    ] as const)('%s', (name, before, after, status, expected) => {
+      const r = run(withProbe(`probe-${name}-live.json`, after), '', withProbe(`probe-${name}-snapshot.json`, before));
+      expect(r.out).toContain(expected);
+      expect(r.status).toBe(status);
+    });
+  });
+
+  const union = { oneOf: [{ type: 'string' }] } as Property;
+
+  test('a live schema that cannot be flattened is reported and the others are still compared', () => {
+    const live = writeSpec('unsupported.json', (s) => {
+      s.components.schemas.SearchRequest!.properties.probe = union;
+      s.components.schemas.ExtractResult!.properties.brand_new_field = { type: 'string' } as Property;
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/\/search request: not compared, extend test\/contract\/flatten\.ts .*"oneOf".*SearchRequest\.probe/);
+    expect(r.out).toContain('/extract response.data.results[].brand_new_field: added in live spec (string)');
+    expect(r.out).not.toContain('/search request: removed');
+    expect(r.status).toBe(1);
+
+    const asSnapshot = run(SNAPSHOT, '', live);
+    expect(asSnapshot.out).toMatch(/cannot read the snapshot .*"oneOf"/);
+    expect(asSnapshot.status).toBe(2);
+  });
+
+  // Ordinary endpoints, Monitor operations, the webhook and Search Agent are each flattened by their own call.
+  test.each([
+    ['SearchRequest', '/search request'],
+    ['ExtractResult', '/extract response'],
+    ['MonitorCreateRequest', 'POST /monitors request'],
+    ['MonitorRunListData', 'GET /monitors/{id}/runs response'],
+    ['MonitorWebhookPayload', 'webhook payload'],
+    ['SearchAgentTask', 'GET /v1/agent/{task_id} response'],
+    ['SearchAgentResponse', 'POST /v1/agent response'],
+  ])('an unsupported %s is reported as "%s: not compared"', (schema, label) => {
+    const live = writeSpec(`unsupported-${schema}.json`, (s) => {
+      s.components.schemas[schema]!.properties.probe = union;
+    });
+    const r = run(live);
+    expect(r.out).toContain(`${label}: not compared`);
+    expect(r.status).toBe(1);
   });
 
   test('garbage instead of JSON exits 2', () => {

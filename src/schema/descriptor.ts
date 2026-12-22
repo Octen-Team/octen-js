@@ -48,12 +48,15 @@ type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type RequiredKeys<F> = { [K in keyof F]-?: F[K] extends { readonly required: true } ? K : never }[keyof F];
 type OptionalKeys<F> = Exclude<keyof F, RequiredKeys<F>>;
 
-// Requests: optional keys explicitly accept undefined (treated as not passed at runtime). Responses: every object level allows arbitrary extra keys.
-type InferObject<D extends ObjectDesc, M extends InferMode> = Simplify<
-  { [K in RequiredKeys<D['fields']>]: Infer<D['fields'][K], M> } & {
-    [K in OptionalKeys<D['fields']>]?: Infer<D['fields'][K], M> | (M extends 'request' ? undefined : never);
-  } & (M extends 'response' ? { [key: string]: unknown } : unknown)
->;
+// Requests: optional keys explicitly accept undefined (treated as not passed at runtime), and an object without fields takes only {}
+// (the type {} would accept any value). Responses: every object level allows arbitrary extra keys.
+type InferObject<D extends ObjectDesc, M extends InferMode> = [keyof D['fields'], M] extends [never, 'request']
+  ? Record<string, never>
+  : Simplify<
+      { [K in RequiredKeys<D['fields']>]: Infer<D['fields'][K], M> } & {
+        [K in OptionalKeys<D['fields']>]?: Infer<D['fields'][K], M> | (M extends 'request' ? undefined : never);
+      } & (M extends 'response' ? { [key: string]: unknown } : unknown)
+    >;
 
 // Known variants only: a fallback variant has a string tag, which would break narrowing like `e.type === 'company'`.
 // At runtime an unknown tag is still returned as is.

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.7.3
+
+Request and response types now follow the public API reference of 2026-12-22 (`testdata/openapi.json`).
+
+### Added
+
+- Extract `include_brand`: pass `{}` to get the brand information detected on each successful page in `results[].brand`: `name`, `color_scheme`, `logo`, `colors`, `fonts` and `confidence`. Detection can take longer, so raise `timeout` accordingly. A successful result without a brand has no `brand`, and `meta.warning` names the URL. `include_brand` accepts only `{}` at the type level, and unknown keys inside it are rejected before sending, as for `include_html`.
+- Extract `include_html`: `type` accepts `'sanitized'`, the page's HTML without scripts and script-related content such as inline event handlers.
+- Place Search `places.mode` (`'standard'` or `'lite'`) and `places.sort` (`'relevance'` or `'distance'`, nearest first, which requires `latitude` and `longitude`).
+
+### Fixed
+
+- `spec-drift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others. It still stops when it cannot read a request value the SDK relies on, such as Extract `urls`.
+
 ## 0.7.2
 
 ### Added

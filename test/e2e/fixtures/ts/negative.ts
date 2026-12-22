@@ -29,6 +29,14 @@ void client.extract.extract({ urls: ['u'], mode: 'turbo' });
 // @ts-expect-error extract include_links has no max_link
 void client.extract.extract({ urls: ['u'], include_links: { max_link: 3 } });
 // @ts-expect-error extract include_html.type enum
-void client.extract.extract({ urls: ['u'], include_html: { type: 'sanitized' } });
+void client.extract.extract({ urls: ['u'], include_html: { type: 'clean' } });
+// @ts-expect-error extract include_brand takes no keys
+void client.extract.extract({ urls: ['u'], include_brand: { logo: true } });
+// @ts-expect-error extract include_brand is an object, not a flag
+void client.extract.extract({ urls: ['u'], include_brand: true });
+// @ts-expect-error place search mode enum
+void client.placeSearch.search({ query: 'q', places: { mode: 'turbo' } });
+// @ts-expect-error place search sort enum
+void client.placeSearch.search({ query: 'q', places: { sort: 'nearest' } });
 // @ts-expect-error unknown client option
 void new Octen({ apiKey: 'k', retries: 2 });

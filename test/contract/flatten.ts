@@ -54,8 +54,11 @@ type Merged = {
 
 type Ctx = { spec: OpenAPI; context: FlatContext };
 
+/** The schema uses something flattenSchema does not support. */
+export class UnsupportedSchemaError extends Error {}
+
 function fail(where: string, msg: string): never {
-  throw new Error(`flattenSchema: ${msg} at ${where}`);
+  throw new UnsupportedSchemaError(`flattenSchema: ${msg} at ${where}`);
 }
 
 function isRaw(v: unknown): v is Raw {
@@ -201,7 +204,6 @@ function build(ctx: Ctx, m: Merged, where: string): FlatSchema {
   }
   if (type === 'object') {
     if (m.items || m.enum) fail(where, 'object with "items" or "enum"');
-    if (!m.properties && ctx.context === 'request') fail(where, 'request object without "properties" (free-form)');
     const properties: Record<string, FlatSchema> = {};
     for (const [k, defs] of m.properties ?? []) {
       properties[k] = buildOne(ctx, defs, `${where}.${k}`);
@@ -262,6 +264,7 @@ export function flattenSchema(spec: OpenAPI, ref: string, context: FlatContext =
   const name = refName(ref, ref);
   const flat = build(ctx, merge(ctx, lookup(ctx, name, name), name, [name], name), name);
   if (flat.type !== 'object') fail(name, 'root schema is not an object');
+  if (Object.keys(flat.properties).length === 0) fail(name, 'root schema has no properties');
   return flat;
 }
 

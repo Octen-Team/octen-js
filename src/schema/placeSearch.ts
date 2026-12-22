@@ -18,6 +18,9 @@ export const PlaceSearchRequestDesc = {
       t: 'object',
       fields: {
         count: { t: 'integer' },
+        mode: { t: 'string', enum: ['standard', 'lite'] },
+        // distance (nearest first) requires latitude and longitude, which the server checks
+        sort: { t: 'string', enum: ['relevance', 'distance'] },
       },
     },
     web_search: {

@@ -168,6 +168,18 @@ describe('Infer', () => {
     void extra;
   });
 
+  test('an object without fields takes only {} in a request and stays open in a response', () => {
+    const Bare = { t: 'object', fields: { opts: { t: 'object', fields: {} } } } as const satisfies ObjectDesc;
+    type P = Infer<typeof Bare>;
+    expectTypeOf<P>().toEqualTypeOf<{ opts?: Record<string, never> | undefined }>();
+    expectTypeOf({ opts: {} }).toExtend<P>();
+    // Without the special case the type is {}, which accepts all three
+    expectTypeOf<{ opts: true }>().not.toExtend<P>();
+    expectTypeOf<{ opts: string }>().not.toExtend<P>();
+    expectTypeOf<{ opts: { logo: boolean } }>().not.toExtend<P>();
+    expectTypeOf({ opts: { anything: 1 } }).toExtend<InferResponse<typeof Bare>>();
+  });
+
   test('response: extra keys allowed at every object level, nullable, union of known variants', () => {
     type Res = InferResponse<typeof R>;
     expectTypeOf<Res['request_id']>().toEqualTypeOf<string>();
