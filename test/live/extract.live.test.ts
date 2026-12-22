@@ -55,10 +55,10 @@ const content = (r: Item) => r.full_content ?? '';
 const markdownLink = /\]\(https?:\/\//;
 const markdownHeading = /^#{1,6} /m;
 
-// Script tags a browser runs: no type, a JavaScript type or a module. Data blocks such as application/ld+json do not count.
+// Script tags a browser runs: no type, a script type or a module. Data blocks such as application/ld+json do not count.
 function executableScripts(html: string): number {
-  const types = (html.match(/<script\b[^>]*>/gi) ?? []).map((tag) => /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1]?.toLowerCase());
-  return types.filter((t) => t === undefined || t === 'module' || t.includes('javascript')).length;
+  const types = (html.match(/<script\b[^>]*>/gi) ?? []).map((tag) => /\stype\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1]?.toLowerCase());
+  return types.filter((t) => t === undefined || t === 'module' || t.includes('script')).length;
 }
 
 function paragraphText(html: string): number {

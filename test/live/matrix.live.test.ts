@@ -277,10 +277,12 @@ describe.skipIf(!enabled)('live matrix: success cases (billed, minimal counts)',
       const res = await succeed(`placeSearch places=${JSON.stringify(places)}`, () =>
         client().placeSearch.search({ query: 'coffee shop', latitude: 47.6062, longitude: -122.3321, places, web_search: { enable: false } }),
       );
-      const found = (res.data?.places ?? []).map((p) => p.distance ?? Number.NaN);
-      console.log(`[live-matrix] placeSearch distances=${found.join(',')}`);
+      const found = res.data?.places ?? [];
       expect(found.length).toBeGreaterThanOrEqual(1);
-      return found;
+      // The API leaves out fields it cannot resolve
+      const known = found.map((p) => p.distance).filter((d): d is number => d != null);
+      console.log(`[live-matrix] placeSearch places=${found.length} distances=${known.join(',')}`);
+      return known;
     };
     const ascending = (d: number[]) => d.every((v, i) => i === 0 || v >= (d[i - 1] as number));
 
