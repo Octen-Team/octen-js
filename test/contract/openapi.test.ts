@@ -353,8 +353,8 @@ describe('OpenAPI contract: Monitor API', () => {
 });
 
 
-// Search Agent: the request has a oneOf (message content) and a free-form object (the JSON schema), which
-// flattenSchema refuses in a request, so its top-level fields and enums are compared directly.
+// Search Agent: the request has a oneOf (message content), which flattenSchema refuses in a request, so its
+// top-level fields and enums are compared directly.
 describe('OpenAPI contract: Search Agent API', () => {
   type Raw = Record<string, unknown> & { properties?: Record<string, Raw>; required?: string[]; enum?: string[] };
   const schemas = (spec.components?.schemas ?? {}) as Record<string, Raw>;

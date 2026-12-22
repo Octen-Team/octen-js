@@ -147,10 +147,20 @@ describe('flattenSchema', () => {
     expect(lang?.type === 'array' && lang.items).toMatchObject({ type: 'string' });
   });
 
-  test('request objects without properties are rejected (free-form)', () => {
-    expect(() =>
-      flattenSchema(specWith({ type: 'object', properties: { a: { type: 'object' } } }), '#/components/schemas/X'),
-    ).toThrow(/properties/);
+  // Extract include_brand is such an object: the request sends {}.
+  test('an object without properties flattens to one with none, but not as the root', () => {
+    const s = specWith({ type: 'object', properties: { a: { type: 'object' } } });
+    for (const ctx of ['request', 'response'] as const) {
+      expect(flattenSchema(s, '#/components/schemas/X', ctx).properties.a).toEqual({
+        type: 'object',
+        nullable: false,
+        properties: {},
+        required: [],
+      });
+      expect(() => flattenSchema(specWith({ type: 'object' }), '#/components/schemas/X', ctx)).toThrow(
+        /root schema has no properties/,
+      );
+    }
   });
 
   test('missing $ref target and $ref cycles are errors', () => {

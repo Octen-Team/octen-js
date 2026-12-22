@@ -56,7 +56,7 @@ export async function callAll(): Promise<string[]> {
   hit(ids, '/pulse-search', pulse.request_id);
   const place = await client.placeSearch.search({
     query: 'q',
-    places: { count: 1 },
+    places: { count: 1, mode: 'lite', sort: 'distance' },
     latitude: 37.788,
     longitude: -122.4075,
     radius: 2000,
@@ -88,7 +88,8 @@ export async function callAll(): Promise<string[]> {
     format: 'text',
     timeout: 60,
     include_links: {},
-    include_html: { type: 'raw' },
+    include_html: { type: 'sanitized' },
+    include_brand: {},
   };
   const extracted: ExtractResponse = await client.extract.extract(extractParams, { timeout: 5000 });
   hit(ids, '/extract', extracted.request_id);
@@ -97,6 +98,10 @@ export async function callAll(): Promise<string[]> {
   const billed: number | undefined = extracted.meta?.usage?.successful_by_mode?.advanced_urls;
   const html: string | undefined = item?.html?.content;
   void html;
+  const primary: string | null | undefined = item?.brand?.colors?.primary;
+  const fontRole: string | null | undefined = item?.brand?.fonts?.[0]?.role;
+  void primary;
+  void fontRole;
   void structure;
   void billed;
   const embeddingParams: EmbeddingParams = { input: ['q'], model: 'octen-embedding-0.6b', dimension: 8, input_type: 'query' };

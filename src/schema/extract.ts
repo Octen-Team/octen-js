@@ -21,8 +21,10 @@ export const ExtractRequestDesc = {
         max_links: { t: 'integer' },
       },
     },
-    // {} means type raw: the page's full HTML as fetched.
-    include_html: { t: 'object', fields: { type: { t: 'string', enum: ['raw'] } } },
+    // {} means type raw, the HTML as fetched; sanitized removes scripts and script-related content.
+    include_html: { t: 'object', fields: { type: { t: 'string', enum: ['raw', 'sanitized'] } } },
+    // No fields: {} turns brand detection on.
+    include_brand: { t: 'object', fields: {} },
   },
 } as const satisfies ObjectDesc;
 
@@ -33,6 +35,35 @@ const classification = {
   t: 'object',
   nullable: true,
   fields: { primary: { t: 'string' }, secondary: { t: 'string', nullable: true } },
+} as const satisfies ObjectDesc;
+
+// #RRGGBB in upper case, or null when it cannot be determined.
+const hexColor = { t: 'string', nullable: true } as const;
+
+const brand = {
+  t: 'object',
+  fields: {
+    name: { t: 'string', nullable: true },
+    color_scheme: { t: 'string', nullable: true },
+    // A data URI when the logo is an inline SVG
+    logo: { t: 'object', nullable: true, fields: { url: { t: 'string' } } },
+    colors: {
+      t: 'object',
+      fields: {
+        primary: hexColor,
+        secondary: hexColor,
+        accent: hexColor,
+        background: hexColor,
+        text: hexColor,
+        link: hexColor,
+      },
+    },
+    fonts: {
+      t: 'array',
+      items: { t: 'object', fields: { family: { t: 'string' }, role: { t: 'string', nullable: true } } },
+    },
+    confidence: { t: 'object', fields: { overall: { t: 'string' } } },
+  },
 } as const satisfies ObjectDesc;
 
 const extractResult = {
@@ -62,6 +93,8 @@ const extractResult = {
     },
     // Up to 10 MiB per URL; omitted when not asked for or unavailable, with the reason in meta.warning.
     html: { t: 'object', fields: { content: { t: 'string' } } },
+    // Omitted when not asked for or when no brand is detected; meta.warning then names the URL.
+    brand,
     error_message: { t: 'string' },
   },
 } as const satisfies ObjectDesc;

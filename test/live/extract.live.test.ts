@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import Octen, { OctenBadRequestError, OctenValidationError, type ExtractParams, type ExtractResponse } from '../../src/index';
 
-// Extract against production https://api.octen.ai (billed per successful URL; about 10 URLs per full run).
+// Extract against production https://api.octen.ai (billed per successful URL; about 15 URLs per full run).
 // Runs with OCTEN_LIVE=1 and OCTEN_API_KEY. Each option is checked against a control on the same URL, and every
 // control asserts the property the option must change, so a control that cannot fail the check fails itself.
 const apiKey = process.env.OCTEN_API_KEY ?? '';
@@ -14,6 +14,8 @@ const A = 'https://en.wikipedia.org/wiki/Web_scraping';
 const B = 'https://octen.ai/';
 const C = 'https://www.iana.org/help/example-domains';
 const BROKEN = 'https://octen-sdk-live-check.invalid/';
+// Plain text, so it has no brand
+const PLAIN_TEXT = 'https://www.rfc-editor.org/rfc/rfc2606.txt';
 const SLOW = 180_000;
 
 type Item = NonNullable<NonNullable<ExtractResponse['data']>['results']>[number];
@@ -52,6 +54,17 @@ function success(items: Map<string, Item>, url: string, name: string): Item {
 const content = (r: Item) => r.full_content ?? '';
 const markdownLink = /\]\(https?:\/\//;
 const markdownHeading = /^#{1,6} /m;
+
+// Script tags a browser runs: no type, a script type or a module. Data blocks such as application/ld+json do not count.
+function executableScripts(html: string): number {
+  const types = (html.match(/<script\b[^>]*>/gi) ?? []).map((tag) => /\stype\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1]?.toLowerCase());
+  return types.filter((t) => t === undefined || t === 'module' || t.includes('script')).length;
+}
+
+function paragraphText(html: string): number {
+  const paragraphs = html.match(/<p[\s>][\s\S]*?<\/p>/gi) ?? [];
+  return paragraphs.reduce((n, p) => n + p.replace(/<[^>]*>/g, '').trim().length, 0);
+}
 
 // The no-option batch: A and B as plain standard-mode controls, plus a URL that cannot resolve
 const plain = once(() => call('plain batch', { urls: [A, BROKEN, B] }));
@@ -113,14 +126,50 @@ describe.skipIf(!enabled)('live: Extract', () => {
     }
   });
 
-  it('include_html type raw returns the page HTML; omitted returns none', { timeout: SLOW }, async () => {
+  it('include_html: raw has the scripts of the page, sanitized has none, omitted returns no html', { timeout: SLOW }, async () => {
     const omitted = success(await plain(), A, 'control');
     expect(omitted.html, 'no html when include_html is omitted').toBeUndefined();
-    const got = success(await call('html raw', { urls: [A], include_html: { type: 'raw' } }), A, 'html raw');
-    const html = (got.html?.content ?? '').toLowerCase();
-    console.log(`[live-extract] html bytes=${Buffer.byteLength(got.html?.content ?? '')}`);
-    expect(html).toContain('<html');
-    expect(html).toContain('</html>');
+    const scripts = { raw: 0, sanitized: 0 };
+    for (const type of ['raw', 'sanitized'] as const) {
+      const got = success(await call(`html ${type}`, { urls: [A], include_html: { type } }), A, `html ${type}`);
+      const html = got.html?.content ?? '';
+      scripts[type] = executableScripts(html);
+      const text = paragraphText(html);
+      console.log(`[live-extract] ${type}: ${html.length} characters, ${text} of paragraph text, ${scripts[type]} executable scripts`);
+      expect(html.toLowerCase()).toContain('<html');
+      expect(html.toLowerCase()).toContain('</html>');
+      // The article has about 17 KB of paragraph text; a page that lost it is not a sanitized page
+      expect(text, `${type}: paragraph text`).toBeGreaterThan(5000);
+    }
+    expect(scripts.raw, 'raw has executable scripts, otherwise it cannot tell sanitized from raw').toBeGreaterThan(0);
+    expect(scripts.sanitized, 'sanitized: executable scripts').toBe(0);
+  });
+
+  it('include_brand returns the brand of a page, where the control has none', { timeout: SLOW }, async () => {
+    expect(success(await plain(), B, 'control').brand, 'no brand when include_brand is omitted').toBeUndefined();
+    const { brand } = success(await call('brand', { urls: [B], include_brand: {}, timeout: 60 }), B, 'brand');
+    console.log(`[live-extract] brand=${JSON.stringify(brand)?.slice(0, 900)}`);
+    expect(brand?.name).toBeTruthy();
+    expect(['high', 'medium', 'low']).toContain(brand?.confidence?.overall);
+    const { primary, secondary, accent, background, text, link } = brand?.colors ?? {};
+    const colors = [primary, secondary, accent, background, text, link].filter((c) => c != null);
+    expect(colors.length, 'colors that are set').toBeGreaterThan(0);
+    for (const c of colors) expect(c).toMatch(/^#[0-9A-F]{6}$/);
+  });
+
+  it('include_brand on a page without a brand: no brand, and meta.warning names the URL', { timeout: SLOW }, async () => {
+    const run = async (name: string, options: Partial<ExtractParams>) => {
+      const res = await client().extract.extract({ urls: [PLAIN_TEXT], timeout: 60, ...options });
+      const warning = res.meta?.warning ?? '';
+      console.log(`[live-extract] ${name} request_id=${res.request_id} warning=${JSON.stringify(warning)}`);
+      expect(res.data?.results?.[0]?.status, `${name}: status`).toBe('success');
+      return { brand: res.data?.results?.[0]?.brand, warning };
+    };
+    const control = await run('no-brand control', {});
+    expect(control.warning, 'the control must not name the URL, or it cannot show the effect').not.toContain(PLAIN_TEXT);
+    const got = await run('no-brand', { include_brand: {} });
+    expect(got.brand).toBeUndefined();
+    expect(got.warning).toContain(PLAIN_TEXT);
   });
 
   it('include_images returns images and a cover image, where the control has neither', { timeout: SLOW }, async () => {
@@ -179,7 +228,7 @@ describe.skipIf(!enabled)('live: Extract', () => {
       ['include_links.max_links 0', { urls: [BROKEN], include_links: { max_links: 0 } }],
       ['include_links.max_links 1001', { urls: [BROKEN], include_links: { max_links: 1001 } }],
       ['a query of 501 characters', { urls: [BROKEN], query: 'q'.repeat(501) }],
-      ['an unknown include_html.type', { urls: [BROKEN], include_html: { type: 'sanitized' } }],
+      ['an unknown include_html.type', { urls: [BROKEN], include_html: { type: 'clean' } }],
     ])('%s -> OctenBadRequestError', async (name, params) => {
       const err = await client().extract.extract(params as ExtractParams).catch((e: unknown) => e);
       console.log(`[live-extract] ${name}: ${(err as Error).name} ${(err as Error).message}`);

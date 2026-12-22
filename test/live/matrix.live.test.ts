@@ -271,6 +271,36 @@ describe.skipIf(!enabled)('live matrix: success cases (billed, minimal counts)',
       expect(web.length).toBeGreaterThanOrEqual(1);
       expect(web.length).toBeLessThanOrEqual(1);
     });
+
+    // The calls differ only in places, so the order and the mode are what changes
+    const distances = async (places: { count: number; mode?: 'lite'; sort?: 'distance' }) => {
+      const res = await succeed(`placeSearch places=${JSON.stringify(places)}`, () =>
+        client().placeSearch.search({ query: 'coffee shop', latitude: 47.6062, longitude: -122.3321, places, web_search: { enable: false } }),
+      );
+      const found = res.data?.places ?? [];
+      expect(found.length).toBeGreaterThanOrEqual(1);
+      // The API leaves out fields it cannot resolve
+      const known = found.map((p) => p.distance).filter((d): d is number => d != null);
+      console.log(`[live-matrix] placeSearch places=${found.length} distances=${known.join(',')}`);
+      return known;
+    };
+    const ascending = (d: number[]) => d.every((v, i) => i === 0 || v >= (d[i - 1] as number));
+
+    it('places.sort distance -> nearest first, unlike the default order', async (ctx) => {
+      if (ascending(await distances({ count: 20 }))) {
+        console.log('[live-matrix] placeSearch sort: inconclusive, the default order is already nearest first');
+        ctx.skip();
+      }
+      const got = await distances({ count: 20, sort: 'distance' });
+      expect(ascending(got), 'nearest first').toBe(true);
+      expect(got[0], 'more than one distance').not.toBe(got.at(-1));
+    });
+
+    // The reference does not say how lite results differ, so this shows only that the value is accepted;
+    // the places.mode=turbo case below shows that the server reads it.
+    it('places.mode lite is accepted', async () => {
+      await distances({ count: 3, mode: 'lite' });
+    });
   });
 });
 
@@ -321,6 +351,17 @@ describe.skipIf(!enabled)('live matrix: negative cases (must be structured 4xx, 
     const err = await rejectsAs4xx(`${name} result_type=fancy (status and message)`, run);
     expect(err.status).toBe(400);
     expect(err.message).toContain('result_type');
+  });
+
+  // As above: naming the field shows that it arrived under that name.
+  it.each([
+    ['places.mode=turbo', 'places.mode', () => client().placeSearch.search({ ...q, places: { mode: bad<'lite'>('turbo') } })],
+    ['places.sort=nearest', 'places.sort', () => client().placeSearch.search({ ...q, latitude: 47.6, longitude: -122.3, places: { sort: bad<'distance'>('nearest') } })],
+    ['places.sort=distance without coordinates', 'places.sort', () => client().placeSearch.search({ ...q, places: { sort: 'distance' } })],
+  ] as Array<[string, string, () => Promise<unknown>]>)('placeSearch %s -> 400 naming %s', async (name, field, run) => {
+    const err = await rejectsAs4xx(`placeSearch ${name}`, run);
+    expect(err.status).toBe(400);
+    expect(err.message).toContain(field);
   });
 
   describe('local validation: rejected before any request is sent', () => {

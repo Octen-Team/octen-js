@@ -11,7 +11,7 @@ import { HttpCore, type RequestOptions } from '../../src/core/http';
 import { defaultExtractTimeoutMs, ExtractResource } from '../../src/resources/extract';
 import { BASE, makeFetch } from './helpers';
 
-// Fields and limits: testdata/openapi.json, ExtractRequest / ExtractResult / ExtractUsage (snapshot 2026-11-21).
+// Fields and limits: testdata/openapi.json, ExtractRequest / ExtractResult / ExtractUsage.
 async function rejectWith(send: () => Promise<unknown>, fetchImpl: unknown, field: string) {
   const err = await send().catch((e: unknown) => e);
   expect(err).toBeInstanceOf(OctenValidationError);
@@ -36,6 +36,7 @@ describe('ExtractResource.extract: request body', () => {
       include_audio: true,
       include_links: { scope: 'prefer_external', max_links: 50 },
       include_html: { type: 'raw' },
+      include_brand: {},
     } as const;
     await extract(core).extract(params);
     expect(calls).toEqual([{ url: `${BASE}/extract`, body: params }]);
@@ -64,6 +65,17 @@ describe('ExtractResource.extract: request body', () => {
     expect(calls.map((c) => c.body)).toEqual([
       { urls: ['https://example.com'], include_html: {} },
       { urls: ['https://example.com'], include_html: {} },
+    ]);
+  });
+
+  // The second body is the include_brand request example of the API reference.
+  test('sends include_html type sanitized, and include_brand: {} as {}', async () => {
+    const { core, calls } = makeFetch();
+    await extract(core).extract({ urls: ['https://example.com'], include_html: { type: 'sanitized' } });
+    await extract(core).extract({ urls: ['https://octen.ai/'], include_brand: {} });
+    expect(calls.map((c) => c.body)).toEqual([
+      { urls: ['https://example.com'], include_html: { type: 'sanitized' } },
+      { urls: ['https://octen.ai/'], include_brand: {} },
     ]);
   });
 
@@ -125,6 +137,7 @@ describe('ExtractResource.extract: local validation (nothing is sent)', () => {
     [{ include_link: {} }, 'include_link'],
     [{ include_links: { max_link: 3 } }, 'include_links.max_link'],
     [{ include_html: { typ: 'raw' } }, 'include_html.typ'],
+    [{ include_brand: { logo: true } }, 'include_brand.logo'],
     [{ highlight: { enable: true } }, 'highlight'],
     [{ count: 5 }, 'count'],
   ])('rejects the undocumented field %j', async (extra, field) => {
@@ -219,6 +232,61 @@ describe('ExtractResource.extract: response', () => {
     expect(content).toBe(page);
     expect(res.data?.results?.[1]?.html).toBeUndefined();
     expect(res.meta?.warning).toBe('No HTML available for https://octen.ai/');
+  });
+
+  // The first brand is the response example of the API reference, with a link color of its own because the
+  // example repeats the text color. The second holds the nulls the schema allows.
+  test('returns brand, its nulls, and a result without one with the reason in meta.warning', async () => {
+    const body = {
+      code: 0,
+      msg: 'success',
+      request_id: 'req_brand',
+      data: {
+        results: [
+          {
+            url: 'https://octen.ai/',
+            status: 'success',
+            brand: {
+              name: 'Octen',
+              color_scheme: 'dark',
+              logo: { url: 'https://octen.ai/_next/static/media/logo-white.690e48c0.svg' },
+              colors: {
+                primary: '#70F070',
+                secondary: null,
+                accent: '#60FF70',
+                background: '#080B12',
+                text: '#FFFFFF',
+                link: '#3366FF',
+              },
+              fonts: [
+                { family: 'DM Sans', role: 'body' },
+                { family: 'Fraunces', role: 'heading' },
+              ],
+              confidence: { overall: 'high' },
+            },
+          },
+          {
+            url: 'https://a.example/',
+            status: 'success',
+            brand: { name: null, color_scheme: null, logo: null, fonts: [{ family: 'Inter', role: null }] },
+          },
+          { url: 'https://b.example/', status: 'success' },
+        ],
+      },
+      meta: { warning: 'No brand information detected for https://b.example/' },
+    };
+    const { core } = makeFetch(body);
+    const res = await extract(core).extract({ urls: ['https://octen.ai/', 'https://a.example/', 'https://b.example/'], include_brand: {} });
+    expect(res).toEqual(body);
+    const [full, nulls, absent] = (res.data?.results ?? []).map((r) => r.brand);
+    const name: string | null | undefined = full?.name;
+    const link: string | null | undefined = full?.colors?.link;
+    const roles: Array<string | null | undefined> = (full?.fonts ?? []).map((f) => f.role);
+    const overall: string | undefined = full?.confidence?.overall;
+    expect([name, link, roles, overall]).toEqual(['Octen', '#3366FF', ['body', 'heading'], 'high']);
+    expect([nulls?.name, nulls?.logo, nulls?.fonts?.[0]?.role]).toEqual([null, null, null]);
+    expect(absent).toBeUndefined();
+    expect(res.meta?.warning).toBe('No brand information detected for https://b.example/');
   });
 });
 
@@ -355,10 +423,14 @@ export function typeLevelChecks(x: ExtractResource) {
   void x.extract({ urls: ['u'], format: 'html' });
   // @ts-expect-error scope is prefer_internal or prefer_external
   void x.extract({ urls: ['u'], include_links: { scope: 'all' } });
-  // @ts-expect-error include_html.type is raw
-  void x.extract({ urls: ['u'], include_html: { type: 'sanitized' } });
+  // @ts-expect-error include_html.type is raw or sanitized
+  void x.extract({ urls: ['u'], include_html: { type: 'clean' } });
   // @ts-expect-error include_html is an object, not a boolean
   void x.extract({ urls: ['u'], include_html: true });
+  // @ts-expect-error include_brand is an object, not a boolean
+  void x.extract({ urls: ['u'], include_brand: true });
+  // @ts-expect-error include_brand takes no keys
+  void x.extract({ urls: ['u'], include_brand: { logo: true } });
   // a readonly array is accepted
   const urls: readonly string[] = ['u'];
   void x.extract({ urls });

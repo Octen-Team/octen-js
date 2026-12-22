@@ -31,11 +31,11 @@ function writeSpec(name: string, mutate: (s: Spec) => void): string {
   return file;
 }
 
-function run(liveFile: string, nodeOptions = '') {
+function run(liveFile: string, nodeOptions = '', snapshotFile = SNAPSHOT) {
   const r = spawnSync(TSX, ['scripts/spec-drift.ts'], {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, SPEC_DRIFT_URL: liveFile, SPEC_DRIFT_SNAPSHOT: SNAPSHOT, NODE_OPTIONS: nodeOptions },
+    env: { ...process.env, SPEC_DRIFT_URL: liveFile, SPEC_DRIFT_SNAPSHOT: snapshotFile, NODE_OPTIONS: nodeOptions },
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }
@@ -269,16 +269,56 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(2);
   });
 
-  test('a $ref cycle through inputs cannot be compared: exit 2', () => {
-    const live = writeSpec('inputs-cycle.json', (s) => {
-      const schemas = s.components.schemas as Record<string, unknown>;
-      schemas.LoopA = { allOf: [{ $ref: '#/components/schemas/LoopB' }] };
-      schemas.LoopB = { allOf: [{ $ref: '#/components/schemas/LoopA' }] };
-      s.components.schemas.ImageSearchRequest!.properties.inputs = { $ref: '#/components/schemas/LoopA' } as never;
+  // A limit inside an unsupported part would read as removed ("30 -> none"), so a request schema that is not
+  // compared is reported as that alone. The other schemas are still compared.
+  type Schemas = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const range = { type: 'integer', default: 30, minimum: 1, maximum: 60 };
+  const list = { type: 'array', minItems: 1, maxItems: 1, items: { type: 'string' } };
+  const keyword = (k: string, where: string) => `unsupported keyword "${k}" in request schema at ${where}\n`;
+  test.each<[string, string, string, (s: Schemas) => void]>([
+    ['a missing $ref target', '/extract', '$ref target "Missing" not found at ExtractRequest.timeout\n', (s) => {
+      s.ExtractRequest.properties.timeout = { $ref: '#/components/schemas/Missing' };
+    }],
+    ['a limit in anyOf', '/extract', keyword('anyOf', 'ExtractRequest.timeout'), (s) => {
+      s.ExtractRequest.properties.timeout = { anyOf: [range] };
+    }],
+    ['a limit in anyOf behind a $ref', '/extract', keyword('anyOf', 'ExtractRequest.timeout(Wrapped)'), (s) => {
+      s.Wrapped = { anyOf: [range] };
+      s.ExtractRequest.properties.timeout = { $ref: '#/components/schemas/Wrapped' };
+    }],
+    ['a limit in anyOf of the whole request', '/extract', keyword('anyOf', 'ExtractRequest'), (s) => {
+      s.ExtractRequest.anyOf = [{ properties: { timeout: range } }];
+      s.ExtractRequest.properties.timeout = { type: 'integer' };
+    }],
+    ['item limits in oneOf', '/extract', keyword('oneOf', 'ExtractRequest.urls[]'), (s) => {
+      s.ExtractRequest.properties.urls.items = { oneOf: [{ type: 'string', maxLength: 2048 }] };
+    }],
+    ['list limits in oneOf', '/image-search', keyword('oneOf', 'ImageSearchRequest.inputs'), (s) => {
+      s.ImageSearchRequest.properties.inputs = { oneOf: [list] };
+    }],
+    ['a $ref cycle', '/image-search', '$ref cycle ImageSearchRequest -> LoopA -> LoopB -> LoopA at ImageSearchRequest.inputs(LoopA)', (s) => {
+      s.LoopA = { allOf: [{ $ref: '#/components/schemas/LoopB' }] };
+      s.LoopB = { allOf: [{ $ref: '#/components/schemas/LoopA' }] };
+      s.ImageSearchRequest.properties.inputs = { $ref: '#/components/schemas/LoopA' };
+    }],
+    ['nested list limits in anyOf', '/vl-embedding', keyword('anyOf', 'VLEmbeddingRequest.input.contents'), (s) => {
+      s.VLEmbeddingInput.properties.contents = { anyOf: [list] };
+    }],
+    ['an unsupported property next to a changed limit', '/extract', keyword('oneOf', 'ExtractRequest.probe'), (s) => {
+      s.ExtractRequest.properties.probe = { oneOf: [{ type: 'string' }] };
+      s.ExtractRequest.properties.timeout.default = 45;
+    }],
+  ])('limits of a request schema that is not compared are not reported: %s', (name, path, reason, mutate) => {
+    const live = writeSpec(`not-compared-${name.replace(/\W+/g, '-')}.json`, (s) => {
+      mutate(s.components.schemas);
+      s.components.schemas.PulseSearchRequest!.properties.brand_new_field = { type: 'string' } as Property;
     });
     const r = run(live);
-    expect(r.out).toMatch(/cycle/);
-    expect(r.status).toBe(2);
+    expect(r.out).toContain(`${path} request: not compared`);
+    expect(r.out).toContain(reason);
+    expect(r.out).toContain('/pulse-search request.brand_new_field: added in live spec (string)');
+    expect(r.out).toMatch(/Spec drift in 2 place/);
+    expect(r.status).toBe(1);
   });
 
   test('a $ref-ed inputs array with the same bounds is not drift', () => {
@@ -340,6 +380,63 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     }));
     expect(reordered.out).toMatch(/No drift/);
     expect(reordered.status).toBe(0);
+  });
+
+  // An object without properties is legal in a request; before 0.7.3 it stopped the whole check.
+  describe('a request object without properties is compared', () => {
+    const bare = { type: 'object' };
+    const typed = { type: 'object', properties: { a: { type: 'string' } } };
+    const withProbe = (name: string, probe: object | undefined) =>
+      writeSpec(name, (s) => {
+        if (probe !== undefined) s.components.schemas.SearchRequest!.properties.probe = probe as Property;
+      });
+    test.each([
+      ['added', undefined, bare, 1, '/search request.probe: added in live spec (object)'],
+      ['removed', bare, undefined, 1, '/search request.probe: removed from live spec (was object)'],
+      ['gains-fields', bare, typed, 1, '/search request.probe.a: added in live spec (string)'],
+      ['loses-fields', typed, bare, 1, '/search request.probe.a: removed from live spec (was string)'],
+      ['unchanged', bare, bare, 0, 'No drift'],
+    ] as const)('%s', (name, before, after, status, expected) => {
+      const r = run(withProbe(`probe-${name}-live.json`, after), '', withProbe(`probe-${name}-snapshot.json`, before));
+      expect(r.out).toContain(expected);
+      expect(r.status).toBe(status);
+    });
+  });
+
+  const union = { oneOf: [{ type: 'string' }] } as Property;
+
+  test('a live schema that cannot be flattened is reported and the others are still compared', () => {
+    const live = writeSpec('unsupported.json', (s) => {
+      s.components.schemas.SearchRequest!.properties.probe = union;
+      s.components.schemas.ExtractResult!.properties.brand_new_field = { type: 'string' } as Property;
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/\/search request: not compared, extend test\/contract\/flatten\.ts .*"oneOf".*SearchRequest\.probe/);
+    expect(r.out).toContain('/extract response.data.results[].brand_new_field: added in live spec (string)');
+    expect(r.out).not.toContain('/search request: removed');
+    expect(r.status).toBe(1);
+
+    const asSnapshot = run(SNAPSHOT, '', live);
+    expect(asSnapshot.out).toMatch(/cannot read the snapshot .*"oneOf"/);
+    expect(asSnapshot.status).toBe(2);
+  });
+
+  // Ordinary endpoints, Monitor operations, the webhook and Search Agent are each flattened by their own call.
+  test.each([
+    ['SearchRequest', '/search request'],
+    ['ExtractResult', '/extract response'],
+    ['MonitorCreateRequest', 'POST /monitors request'],
+    ['MonitorRunListData', 'GET /monitors/{id}/runs response'],
+    ['MonitorWebhookPayload', 'webhook payload'],
+    ['SearchAgentTask', 'GET /v1/agent/{task_id} response'],
+    ['SearchAgentResponse', 'POST /v1/agent response'],
+  ])('an unsupported %s is reported as "%s: not compared"', (schema, label) => {
+    const live = writeSpec(`unsupported-${schema}.json`, (s) => {
+      s.components.schemas[schema]!.properties.probe = union;
+    });
+    const r = run(live);
+    expect(r.out).toContain(`${label}: not compared`);
+    expect(r.status).toBe(1);
   });
 
   test('garbage instead of JSON exits 2', () => {

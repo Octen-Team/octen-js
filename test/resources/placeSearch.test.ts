@@ -8,7 +8,7 @@ describe('PlaceSearchResource.search', () => {
     const { core, calls } = makeFetch();
     await new PlaceSearchResource(core).search({
       query: ' coffee ',
-      places: { count: 5 },
+      places: { count: 5, mode: 'lite', sort: 'distance' },
       user_location: { type: 'approximate', city: 'Seattle', region: undefined },
       latitude: 47.6,
       longitude: -122.3,
@@ -19,7 +19,7 @@ describe('PlaceSearchResource.search', () => {
         url: `${BASE}/place-search`,
         body: {
           query: ' coffee ',
-          places: { count: 5 },
+          places: { count: 5, mode: 'lite', sort: 'distance' },
           user_location: { type: 'approximate', city: 'Seattle' },
           latitude: 47.6,
           longitude: -122.3,
