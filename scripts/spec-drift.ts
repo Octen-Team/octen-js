@@ -169,7 +169,9 @@ function expand(spec: OpenAPI, node: unknown, stack: readonly string[] = []): Ra
   if (typeof node.$ref === 'string') {
     const name = node.$ref.replace('#/components/schemas/', '');
     if (stack.includes(name)) throw new Error(`$ref cycle at ${[...stack, name].join(' -> ')}`);
-    out.push(...expand(spec, spec.components?.schemas?.[name], [...stack, name]));
+    const target = spec.components?.schemas?.[name];
+    if (target === undefined) throw new Error(`$ref target "${name}" not found`);
+    out.push(...expand(spec, target, [...stack, name]));
   }
   if (Array.isArray(node.allOf)) for (const member of node.allOf) out.push(...expand(spec, member, stack));
   return out;

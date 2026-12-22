@@ -269,6 +269,17 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(2);
   });
 
+  // The timeout range cannot be read then, so this is not drift from 30 to nothing.
+  test('a locally checked property that points at a missing schema cannot be compared: exit 2', () => {
+    const live = writeSpec('timeout-missing-ref.json', (s) => {
+      s.components.schemas.ExtractRequest!.properties.timeout = { $ref: '#/components/schemas/Missing' } as Property;
+    });
+    const r = run(live);
+    expect(r.out).toMatch(/cannot read the live spec .*\$ref target "Missing" not found/);
+    expect(r.out).not.toContain('30 -> none');
+    expect(r.status).toBe(2);
+  });
+
   test('a $ref cycle through inputs cannot be compared: exit 2', () => {
     const live = writeSpec('inputs-cycle.json', (s) => {
       const schemas = s.components.schemas as Record<string, unknown>;
