@@ -269,27 +269,56 @@ describe('scripts/spec-drift.ts', { timeout: 30_000 }, () => {
     expect(r.status).toBe(2);
   });
 
-  // The timeout range cannot be read then, so this is not drift from 30 to nothing.
-  test('a locally checked property that points at a missing schema cannot be compared: exit 2', () => {
-    const live = writeSpec('timeout-missing-ref.json', (s) => {
-      s.components.schemas.ExtractRequest!.properties.timeout = { $ref: '#/components/schemas/Missing' } as Property;
+  // A limit inside an unsupported part would read as removed ("30 -> none"), so a request schema that is not
+  // compared is reported as that alone. The other schemas are still compared.
+  type Schemas = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const range = { type: 'integer', default: 30, minimum: 1, maximum: 60 };
+  const list = { type: 'array', minItems: 1, maxItems: 1, items: { type: 'string' } };
+  const keyword = (k: string, where: string) => `unsupported keyword "${k}" in request schema at ${where}\n`;
+  test.each<[string, string, string, (s: Schemas) => void]>([
+    ['a missing $ref target', '/extract', '$ref target "Missing" not found at ExtractRequest.timeout\n', (s) => {
+      s.ExtractRequest.properties.timeout = { $ref: '#/components/schemas/Missing' };
+    }],
+    ['a limit in anyOf', '/extract', keyword('anyOf', 'ExtractRequest.timeout'), (s) => {
+      s.ExtractRequest.properties.timeout = { anyOf: [range] };
+    }],
+    ['a limit in anyOf behind a $ref', '/extract', keyword('anyOf', 'ExtractRequest.timeout(Wrapped)'), (s) => {
+      s.Wrapped = { anyOf: [range] };
+      s.ExtractRequest.properties.timeout = { $ref: '#/components/schemas/Wrapped' };
+    }],
+    ['a limit in anyOf of the whole request', '/extract', keyword('anyOf', 'ExtractRequest'), (s) => {
+      s.ExtractRequest.anyOf = [{ properties: { timeout: range } }];
+      s.ExtractRequest.properties.timeout = { type: 'integer' };
+    }],
+    ['item limits in oneOf', '/extract', keyword('oneOf', 'ExtractRequest.urls[]'), (s) => {
+      s.ExtractRequest.properties.urls.items = { oneOf: [{ type: 'string', maxLength: 2048 }] };
+    }],
+    ['list limits in oneOf', '/image-search', keyword('oneOf', 'ImageSearchRequest.inputs'), (s) => {
+      s.ImageSearchRequest.properties.inputs = { oneOf: [list] };
+    }],
+    ['a $ref cycle', '/image-search', '$ref cycle ImageSearchRequest -> LoopA -> LoopB -> LoopA at ImageSearchRequest.inputs(LoopA)', (s) => {
+      s.LoopA = { allOf: [{ $ref: '#/components/schemas/LoopB' }] };
+      s.LoopB = { allOf: [{ $ref: '#/components/schemas/LoopA' }] };
+      s.ImageSearchRequest.properties.inputs = { $ref: '#/components/schemas/LoopA' };
+    }],
+    ['nested list limits in anyOf', '/vl-embedding', keyword('anyOf', 'VLEmbeddingRequest.input.contents'), (s) => {
+      s.VLEmbeddingInput.properties.contents = { anyOf: [list] };
+    }],
+    ['an unsupported property next to a changed limit', '/extract', keyword('oneOf', 'ExtractRequest.probe'), (s) => {
+      s.ExtractRequest.properties.probe = { oneOf: [{ type: 'string' }] };
+      s.ExtractRequest.properties.timeout.default = 45;
+    }],
+  ])('limits of a request schema that is not compared are not reported: %s', (name, path, reason, mutate) => {
+    const live = writeSpec(`not-compared-${name.replace(/\W+/g, '-')}.json`, (s) => {
+      mutate(s.components.schemas);
+      s.components.schemas.PulseSearchRequest!.properties.brand_new_field = { type: 'string' } as Property;
     });
     const r = run(live);
-    expect(r.out).toMatch(/cannot read the live spec .*\$ref target "Missing" not found/);
-    expect(r.out).not.toContain('30 -> none');
-    expect(r.status).toBe(2);
-  });
-
-  test('a $ref cycle through inputs cannot be compared: exit 2', () => {
-    const live = writeSpec('inputs-cycle.json', (s) => {
-      const schemas = s.components.schemas as Record<string, unknown>;
-      schemas.LoopA = { allOf: [{ $ref: '#/components/schemas/LoopB' }] };
-      schemas.LoopB = { allOf: [{ $ref: '#/components/schemas/LoopA' }] };
-      s.components.schemas.ImageSearchRequest!.properties.inputs = { $ref: '#/components/schemas/LoopA' } as never;
-    });
-    const r = run(live);
-    expect(r.out).toMatch(/cycle/);
-    expect(r.status).toBe(2);
+    expect(r.out).toContain(`${path} request: not compared`);
+    expect(r.out).toContain(reason);
+    expect(r.out).toContain('/pulse-search request.brand_new_field: added in live spec (string)');
+    expect(r.out).toMatch(/Spec drift in 2 place/);
+    expect(r.status).toBe(1);
   });
 
   test('a $ref-ed inputs array with the same bounds is not drift', () => {

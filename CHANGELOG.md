@@ -14,7 +14,7 @@ Request and response types now follow the public API reference of 2026-12-22 (`t
 
 ### Fixed
 
-- `spec-drift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others. It still stops when it cannot read a request value the SDK relies on, such as Extract `urls`.
+- `spec-drift` compares request objects that have no properties, and a live schema it does not support no longer stops it from comparing the others. It still stops when a request property whose limits the SDK checks, such as Extract `urls`, is missing.
 
 ## 0.7.2
 

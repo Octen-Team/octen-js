@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { flattenSchema, UnsupportedSchemaError, type FlatContext, type FlatSchema, type OpenAPI } from '../test/contract/flatten';
 
 // Weekly diff of the live OpenAPI against testdata/openapi.json: only the request and response schemas of the SDK's endpoints, normalized via flattenSchema and compared item by item.
-// Exits 1 on any difference or on a live schema flattenSchema does not support, 2 if it cannot run or cannot read a value the SDK checks locally; never rewrites the snapshot.
+// Exits 1 on any difference or on a live schema flattenSchema does not support, 2 if it cannot run or a request property whose limits the SDK checks is missing; never rewrites the snapshot.
 const LIVE_URL = process.env.SPEC_DRIFT_URL ?? 'https://docs.octen.ai/api-reference/openapi.json';
 const SNAPSHOT_PATH =
   process.env.SPEC_DRIFT_SNAPSHOT ?? fileURLToPath(new URL('../testdata/openapi.json', import.meta.url));
@@ -162,6 +162,10 @@ function diffFlat(a: FlatSchema | undefined, b: FlatSchema | undefined, where: s
 
 type Bounds = { minItems: string; maxItems: string };
 
+// Whether the request schema of an endpoint is compared. Limits are read only then: expand() follows just $ref and allOf,
+// so a limit inside an unsupported part would read as removed.
+type Compared = (path: string) => boolean;
+
 // A schema node plus every node it pulls in through $ref and allOf, as flattenSchema resolves them
 function expand(spec: OpenAPI, node: unknown, stack: readonly string[] = []): Raw[] {
   if (!isRaw(node)) return [];
@@ -169,9 +173,7 @@ function expand(spec: OpenAPI, node: unknown, stack: readonly string[] = []): Ra
   if (typeof node.$ref === 'string') {
     const name = node.$ref.replace('#/components/schemas/', '');
     if (stack.includes(name)) throw new Error(`$ref cycle at ${[...stack, name].join(' -> ')}`);
-    const target = spec.components?.schemas?.[name];
-    if (target === undefined) throw new Error(`$ref target "${name}" not found`);
-    out.push(...expand(spec, target, [...stack, name]));
+    out.push(...expand(spec, spec.components?.schemas?.[name], [...stack, name]));
   }
   if (Array.isArray(node.allOf)) for (const member of node.allOf) out.push(...expand(spec, member, stack));
   return out;
@@ -199,8 +201,8 @@ function cardinality(spec: OpenAPI, path: string, prop: string): Bounds {
   return { minItems: bound('minItems'), maxItems: bound('maxItems') };
 }
 
-function cardinalityAll(spec: OpenAPI): Map<string, Bounds> {
-  return new Map(CARDINALITY.map(([path, prop]) => [`${path} request.${prop}`, cardinality(spec, path, prop)]));
+function cardinalityAll(spec: OpenAPI, compared: Compared): Map<string, Bounds> {
+  return new Map(CARDINALITY.filter(([path]) => compared(path)).map(([path, prop]) => [`${path} request.${prop}`, cardinality(spec, path, prop)]));
 }
 
 // The description text(s) of a request property, or of its items with a trailing "[]", joined; "none" when it has none
@@ -215,14 +217,15 @@ function limitText(spec: OpenAPI, path: string, prop: string): string {
   return texts.length === 0 ? 'none' : texts.join(' | ');
 }
 
-function limitTextAll(spec: OpenAPI): Map<string, string> {
-  return new Map(LIMIT_TEXT.map(([path, prop]) => [`${path} request.${prop}`, limitText(spec, path, prop)]));
+function limitTextAll(spec: OpenAPI, compared: Compared): Map<string, string> {
+  return new Map(LIMIT_TEXT.filter(([path]) => compared(path)).map(([path, prop]) => [`${path} request.${prop}`, limitText(spec, path, prop)]));
 }
 
 // Each listed keyword of a request property (or of its items) as JSON, "none" when absent; conflicting values cannot be compared
-function valueBoundsAll(spec: OpenAPI): Map<string, string> {
+function valueBoundsAll(spec: OpenAPI, compared: Compared): Map<string, string> {
   const out = new Map<string, string>();
   for (const [path, prop, on, keys] of VALUE_BOUNDS) {
+    if (!compared(path)) continue;
     const own = propertyNodes(spec, path, prop);
     const nodes = on === 'items' ? own.flatMap((n) => expand(spec, n.items)) : own;
     if (on === 'items' && nodes.length === 0) throw new Error(`${path}: request property "${prop}" has no items`);
@@ -341,9 +344,9 @@ async function main(): Promise<number> {
       if (flat instanceof UnsupportedSchemaError) throw flat;
       snapshot.set(name, flat);
     }
-    snapshotBounds = cardinalityAll(spec);
-    snapshotLimits = limitTextAll(spec);
-    snapshotValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
+    snapshotBounds = cardinalityAll(spec, () => true);
+    snapshotLimits = limitTextAll(spec, () => true);
+    snapshotValues = new Map([...valueBoundsAll(spec, () => true), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
   } catch (err) {
     console.error(`cannot read the snapshot (${SNAPSHOT_PATH}): ${String(err)}`);
     return 2;
@@ -351,9 +354,10 @@ async function main(): Promise<number> {
   try {
     const spec = await downloadLive();
     live = flattenAll(spec);
-    liveBounds = cardinalityAll(spec);
-    liveLimits = limitTextAll(spec);
-    liveValues = new Map([...valueBoundsAll(spec), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
+    const compared: Compared = (path) => !(live.get(`${path} request`) instanceof UnsupportedSchemaError);
+    liveBounds = cardinalityAll(spec, compared);
+    liveLimits = limitTextAll(spec, compared);
+    liveValues = new Map([...valueBoundsAll(spec, compared), ...monitorQueryAll(spec), ...searchAgentAll(spec)]);
   } catch (err) {
     console.error(`cannot read the live spec (${LIVE_URL}): ${String(err)}`);
     return 2;
@@ -366,16 +370,18 @@ async function main(): Promise<number> {
   for (const [name, added] of live) {
     if (!snapshot.has(name)) diffFlattened(undefined, added, name, differences);
   }
+  // undefined: not read, because the request schema is not compared
   for (const [name, bounds] of snapshotBounds) {
-    diffCardinality(bounds, liveBounds.get(name) as Bounds, name, differences);
+    const after = liveBounds.get(name);
+    if (after !== undefined) diffCardinality(bounds, after, name, differences);
   }
   for (const [name, text] of snapshotLimits) {
     const after = liveLimits.get(name);
-    if (text !== after) differences.push(`${name}: description ${JSON.stringify(text)} -> ${JSON.stringify(after)}`);
+    if (after !== undefined && text !== after) differences.push(`${name}: description ${JSON.stringify(text)} -> ${JSON.stringify(after)}`);
   }
   for (const [name, value] of snapshotValues) {
     const after = liveValues.get(name);
-    if (value !== after) differences.push(`${name}: ${value} -> ${after}`);
+    if (after !== undefined && value !== after) differences.push(`${name}: ${value} -> ${after}`);
   }
   if (differences.length === 0) {
     console.log(`No drift: ${snapshot.size} request/response schemas match the snapshot.`);
