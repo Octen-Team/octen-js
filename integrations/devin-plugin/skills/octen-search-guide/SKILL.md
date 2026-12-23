@@ -53,9 +53,8 @@ names, such as `search` and `extract`.
 
 - `search` or `broad_search`: prefer `search`. For a straight comparison of two
   known things, make two `search` calls; two companies go in one
-  `business_search` query instead. Call `broad_search` once: for broader coverage
-  raise `max_queries`, and follow up on gaps with `search` or `extract` rather
-  than calling it again.
+  `business_search` query instead. Call `broad_search` once, and follow up on
+  gaps with `search` or `extract` rather than calling it again.
 - `news_search` or `broad_search`: one news topic is `news_search`. A question
   that spans several recent events or angles is one `broad_search`, not repeated
   `news_search` calls.
